@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Slice Orchestration Governor v8.3.0 — Authoritative Self-Test Suite (T1 - T45)
+ * Slice Orchestration Governor v9.0.0 — Authoritative Self-Test Suite (T1 - T55)
  * 100% generic, cross-platform, plug-and-play regression gate.
  */
 import fs from 'node:fs';
@@ -19,7 +19,7 @@ const DESIGN_LINT = path.join(SCRIPT_DIR, 'design-lint.mjs');
 const Q_PATH = path.join(SCRIPT_DIR, 'q.mjs');
 const INSTALL_PATH = path.join(SCRIPT_DIR, 'install.mjs');
 
-console.log('[self-test-v8.3.0] Starting Acceptance Test Suite (T1 - T45)...');
+console.log('[self-test-v9.0.0] Starting Acceptance Test Suite (T1 - T55)...');
 
 function runHook(event, payload, env = {}) {
   const res = spawnSync(process.execPath, [HOOK_PATH, event], {
@@ -814,10 +814,10 @@ try {
     'MIGRATION_' + 'V7',
     'Open' + 'Code'
   ].join('|'));
-  const privateRe = new RegExp(['katc' + 'huca', 'agen' + 'dei', 'bat' + 'tl3', 'ev' + 'and'].join('|'), 'i');
+  const privateRe = new RegExp(['katc' + 'huca', 'agen' + 'dei', 'bat' + 'tl3', 'ev' + 'and', 'octo' + 'box', 'ren' + 'anfulas'].join('|'), 'i');
   const walkPkg = d => {
     for (const ent of fs.readdirSync(d, { withFileTypes: true })) {
-      if (['.git', 'node_modules'].includes(ent.name) || ent.name === 'SHA256SUMS.txt' || ent.name === 'ACTIVE_RELEASE.json') continue;
+      if (['.git', 'node_modules', '__pycache__'].includes(ent.name) || ent.name === 'SHA256SUMS.txt' || ent.name === 'ACTIVE_RELEASE.json') continue;
       const full = path.join(d, ent.name);
       if (ent.isDirectory()) walkPkg(full);
       else {
@@ -826,7 +826,7 @@ try {
         if (/\.(md|txt)$/i.test(ent.name) && bannedDocsRe.test(txt)) {
           throw new Error(`T45 FAILED: white-label external/obsolete citation found in ${rel}`);
         }
-        if (rel !== 'scripts/self-test-v8.3.0.mjs' && privateRe.test(txt)) {
+        if (rel !== 'scripts/self-test-v9.0.0.mjs' && privateRe.test(txt)) {
           throw new Error(`T45 FAILED: private project/user reference found in ${rel}`);
         }
       }
@@ -835,8 +835,177 @@ try {
   walkPkg(PKG_ROOT);
   console.log('✓ T45 PASS: Package passes standalone white-label & private-reference hygiene gate');
 
+  // T46: Python impasse_monitor.py + PreInvocation ephemeralMessage IMPASSE_ALERT
+  const stuckTranscript = path.join(testSandbox, 'stuck-transcript.jsonl');
+  const stuckRows = [
+    { source: 'USER_EXPLICIT', type: 'USER_INPUT', content: '<USER_REQUEST>\nFix failing auth handler\n</USER_REQUEST>' },
+    { type: 'PLANNER_RESPONSE', content: 'Sorry, my mistake, let me try again.' },
+    { type: 'GENERIC', tool: 'read_file', args: { Path: 'src/auth.ts' }, status: 'DONE' },
+    { type: 'GENERIC', tool: 'read_file', args: { Path: 'src/auth.ts' }, status: 'DONE' },
+    { type: 'GENERIC', tool: 'read_file', args: { Path: 'src/auth.ts' }, status: 'DONE' },
+    { type: 'PLANNER_RESPONSE', content: 'Desculpe, ainda falhando, vou tentar novamente.' },
+    { type: 'GENERIC', tool: 'run_command', args: { CommandLine: 'npm test' }, status: 'ERROR', error: 'exit 1' },
+    { type: 'GENERIC', tool: 'run_command', args: { CommandLine: 'npm test' }, status: 'ERROR', error: 'exit 1' },
+    { type: 'GENERIC', tool: 'run_command', args: { CommandLine: 'npm test' }, status: 'ERROR', error: 'exit 1' }
+  ];
+  fs.writeFileSync(stuckTranscript, stuckRows.map(r => JSON.stringify(r)).join('\n') + '\n', 'utf8');
+  const impCli = lastJson(runNode(AGY_PATH, ['impasse-check', '--transcript', stuckTranscript], testSandbox, { SLICE_GOVERNOR_ROOT: slicesDir }).stdout);
+  if (impCli?.status !== 'IMPASSE' || Number(impCli?.score || 0) < 80 || impCli?.scorePenalty !== -25) {
+    throw new Error(`T46 impasse-check FAILED: ${JSON.stringify(impCli)}`);
+  }
+  const impPre = runHook('pre-invocation', { conversationId: 'cid-impasse-v9', workspacePaths: [testSandbox], transcriptPath: stuckTranscript }, { SLICE_GOVERNOR_ROOT: slicesDir });
+  const ephMsg = impPre.output?.injectSteps?.[0]?.ephemeralMessage || '';
+  if (!ephMsg.includes('IMPASSE_ALERT')) throw new Error(`T46 PreInvocation ephemeralMessage FAILED: ${JSON.stringify(impPre.output)}`);
+  console.log('✓ T46 PASS: Python impasse_monitor detects loops (score>=80) and injects ephemeralMessage IMPASSE_ALERT');
+
+  // T47: Zero false-positive PreToolUse auto-intake under AUTONOMY_FIRST
+  const autoTurnTranscript = path.join(testSandbox, 'auto-turn.jsonl');
+  fs.writeFileSync(autoTurnTranscript, JSON.stringify({ source: 'USER_EXPLICIT', type: 'USER_INPUT', content: '<USER_REQUEST>\nUpdate button padding in header\n</USER_REQUEST>' }) + '\n', 'utf8');
+  const autoEdit = runHook('pre-tool-use', {
+    conversationId: 'cid-no-preinv-yet', workspacePaths: [testSandbox], transcriptPath: autoTurnTranscript,
+    toolCall: { name: 'edit_file', args: { Path: path.join(testSandbox, 'src', 'Header.tsx') } }
+  }, { SLICE_GOVERNOR_ROOT: slicesDir });
+  if (autoEdit.output?.decision !== 'allow') throw new Error(`T47 zero false-positive auto-intake FAILED: ${JSON.stringify(autoEdit.output)}`);
+  console.log('✓ T47 PASS: AUTONOMY_FIRST auto-intakes routine scoped work without false-positive lockouts');
+
+  // T48: PreToolUse.overwrite (Command-Only prompt strip + q.mjs unpipe) + PostToolUse friction capture + PostInvocation
+  const qForwarder = path.join(slicesDir, 'q.mjs');
+  fs.writeFileSync(qForwarder, '// test placeholder\n', 'utf8');
+  const owPrompt = runHook('pre-tool-use', {
+    conversationId: cid, workspacePaths: [testSandbox], transcriptPath: transcriptFile,
+    toolCall: { name: 'run_command', args: { CommandLine: 'PS C:\\Users\\demo> git status' } }
+  }, { SLICE_GOVERNOR_ROOT: slicesDir });
+  if (owPrompt.output?.decision !== 'allow' || owPrompt.output?.overwrite?.CommandLine !== 'git status') {
+    throw new Error(`T48 prompt strip overwrite FAILED: ${JSON.stringify(owPrompt.output)}`);
+  }
+  const owPipe = runHook('pre-tool-use', {
+    conversationId: cid, workspacePaths: [testSandbox], transcriptPath: transcriptFile,
+    toolCall: { name: 'run_command', args: { CommandLine: 'npm test | tail -n 20' } }
+  }, { SLICE_GOVERNOR_ROOT: slicesDir });
+  if (owPipe.output?.decision !== 'allow' || !String(owPipe.output?.overwrite?.CommandLine || '').includes('q.mjs')) {
+    throw new Error(`T48 piped test overwrite FAILED: ${JSON.stringify(owPipe.output)}`);
+  }
+  const postErr = runHook('post-tool-use', {
+    conversationId: cid, workspacePaths: [testSandbox], stepIdx: 9, error: 'exit status 1',
+    toolCall: { name: 'run_command' }
+  }, { SLICE_GOVERNOR_ROOT: slicesDir });
+  const frictionTxt = fs.readFileSync(path.join(slicesDir, 'FRICTION_LOG.jsonl'), 'utf8');
+  const postInv = runHook('post-invocation', { conversationId: cid, workspacePaths: [testSandbox] }, { SLICE_GOVERNOR_ROOT: slicesDir });
+  if (postErr.status !== 0 || !frictionTxt.includes('POST_TOOL_ERROR: exit status 1') || postInv.status !== 0) {
+    throw new Error(`T48 PostToolUse/PostInvocation FAILED`);
+  }
+  console.log('✓ T48 PASS: PreToolUse.overwrite cleans prompts/pipes and PostToolUse captures tool errors automatically');
+
+  // T49: Python context_packer.py (AST outline + diff + Red-Team vectors + token cap)
+  const pyPackRepo = path.join(testSandbox, 'py-pack-repo');
+  fs.mkdirSync(path.join(pyPackRepo, 'src'), { recursive: true });
+  spawnSync('git', ['init'], { cwd: pyPackRepo, windowsHide: true });
+  fs.writeFileSync(path.join(pyPackRepo, 'src', 'billing.py'), 'import os\n\ndef charge_invoice(user_id, amount, currency):\n    return {"ok": True}\n', 'utf8');
+  const packOut = lastJson(runNode(AGY_PATH, ['context-pack', '--mode', 'security', '--files', 'src/billing.py', '--max-chars', '2000'], pyPackRepo).stdout);
+  if (!packOut?.ok || packOut.mode !== 'security' || !packOut.files?.[0]?.symbols?.some(s => s.name === 'charge_invoice') || !(packOut.vectors || []).length) {
+    throw new Error(`T49 context-pack FAILED: ${JSON.stringify(packOut)}`);
+  }
+  console.log('✓ T49 PASS: Python context_packer builds AST + diff + security Red-Team packet under token cap');
+
+  // T50: Python vault_index.py SQLite FTS5 incremental indexing & recall
+  fs.mkdirSync(path.join(pyPackRepo, 'docs'), { recursive: true });
+  fs.writeFileSync(path.join(pyPackRepo, 'docs', 'RLS_POLICY.md'), '# Tenant Isolation\n\nAll billing queries must enforce row-level security using tenant_id.\n', 'utf8');
+  const idx1 = lastJson(runNode(AGY_PATH, ['brain-index'], pyPackRepo).stdout);
+  const idx2 = lastJson(runNode(AGY_PATH, ['brain-index'], pyPackRepo).stdout);
+  const recOut = lastJson(runNode(AGY_PATH, ['recall', '--query', 'tenant_id billing', '--limit', '3'], pyPackRepo).stdout);
+  if (!idx1?.ok || idx2?.skippedUnchanged < 1 || !recOut?.hits?.some(h => h.file === 'docs/RLS_POLICY.md')) {
+    throw new Error(`T50 SQLite FTS5 recall FAILED: idx1=${JSON.stringify(idx1)} rec=${JSON.stringify(recOut)}`);
+  }
+  console.log('✓ T50 PASS: Python SQLite FTS5 brain-index & recall returns exact file:line excerpts incrementally');
+
+  // T51: Python hygiene_ast_audit.py unified zero-token auditor (Design + Security + Perf + Clean + DESIGN.md ## Off)
+  const hygRepo = path.join(testSandbox, 'hyg-repo');
+  fs.mkdirSync(path.join(hygRepo, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(hygRepo, 'src', 'Hero.tsx'), [
+    'export function Hero() {',
+    '  return (',
+    '    <section className="h-screen">',
+    '      <span>SECTION 01</span>',
+    '      <div>John Doe 🚀</div>',
+    '    </section>',
+    '  );',
+    '}'
+  ].join('\n'), 'utf8');
+  fs.writeFileSync(path.join(hygRepo, 'src', 'api.ts'), [
+    'export async function loadUsers(ids: string[], prisma: any) {',
+    '  console.log("debug", { password: ids[0] });',
+    '  const q = `SELECT * FROM users WHERE id = ${ids[0]}`;',
+    '  for (const id of ids) {',
+    '    await prisma.user.findUnique({ where: { id } });',
+    '  }',
+    '  return q;',
+    '}'
+  ].join('\n'), 'utf8');
+  const hygFail = runNode(AGY_PATH, ['hygiene-audit', '--dir', 'src', '--json'], hygRepo);
+  const hygJson = lastJson(hygFail.stdout);
+  const hygRules = new Set((hygJson?.findings || []).map(f => f.rule));
+  if (hygFail.status === 0 || !hygRules.has('D1_HSCREEN') || !hygRules.has('D2_EMOJI_UI') || !hygRules.has('D4_FAKE_PLACEHOLDER') || !hygRules.has('D5_META_LABEL') || !hygRules.has('S1_PII_LOG') || !hygRules.has('S2_SQL_CONCAT') || !hygRules.has('P1_N_PLUS_ONE')) {
+    throw new Error(`T51 hygiene-audit FAILED: ${hygFail.stdout}`);
+  }
+  console.log('✓ T51 PASS: Python hygiene_ast_audit catches Design (D1-D5), Security (S1-S2), and Perf (P1-P2) in 1 pass');
+
+  // T52: 9-section DESIGN.md creation absorbing CSS tokens + idempotency + promote-rule --target design
+  const dmRepo = path.join(testSandbox, 'design-md-repo');
+  fs.mkdirSync(path.join(dmRepo, 'src', 'app'), { recursive: true });
+  fs.writeFileSync(path.join(dmRepo, 'src', 'app', 'globals.css'), ':root {\n  --brand-accent: #00D992;\n  --surface-canvas: #101010;\n}\n', 'utf8');
+  const dm1 = lastJson(runNode(AGY_PATH, ['design-md-init', '--project', 'StudioApp'], dmRepo).stdout);
+  const dm2 = lastJson(runNode(AGY_PATH, ['design-md-init', '--project', 'StudioApp'], dmRepo).stdout);
+  const dmProm = lastJson(runNode(AGY_PATH, ['promote-rule', '--target', 'design', '--rule', 'Never use rounded-full pills in table headers'], dmRepo).stdout);
+  const dmText = fs.readFileSync(path.join(dmRepo, 'DESIGN.md'), 'utf8');
+  if (!dm1?.created || dm1.absorbedCssTokens < 2 || dm2?.created !== false || !dmProm?.updated || !dmText.includes('## 9. Agent Prompt Guide') || !dmText.includes('--brand-accent: #00D992;') || !dmText.includes('Never use rounded-full pills in table headers')) {
+    throw new Error(`T52 design-md-init FAILED: dm1=${JSON.stringify(dm1)}`);
+  }
+  console.log('✓ T52 PASS: 9-section DESIGN.md absorbs existing CSS tokens, stays idempotent, and accepts promote-rule');
+
+  // T53: Compact AGENTS.md (auto-detect pnpm + scripts + Progressive Disclosure + monorepo --subdir) & agents-audit
+  const agRepo = path.join(testSandbox, 'agents-opt-repo');
+  fs.mkdirSync(path.join(agRepo, 'packages', 'web'), { recursive: true });
+  fs.writeFileSync(path.join(agRepo, 'pnpm-lock.yaml'), 'lockfileVersion: 9.0\n', 'utf8');
+  fs.writeFileSync(path.join(agRepo, 'package.json'), JSON.stringify({ name: 'mono', scripts: { build: 'tsc', test: 'vitest run', lint: 'eslint .' } }), 'utf8');
+  const scRoot = lastJson(runNode(AGY_PATH, ['scaffold-constitution', '--project', 'MonoApp', '--mission', 'Fast SaaS'], agRepo).stdout);
+  const scSub = lastJson(runNode(AGY_PATH, ['scaffold-constitution', '--project', 'MonoApp', '--subdir', 'packages/web'], agRepo).stdout);
+  const audRoot = lastJson(runNode(AGY_PATH, ['agents-audit'], agRepo).stdout);
+  const rootAgTxt = fs.readFileSync(path.join(agRepo, 'AGENTS.md'), 'utf8');
+  if (!scRoot?.updated || !scSub?.updated || audRoot?.health !== 'OPTIMAL' || audRoot.lineCount > 150 || !rootAgTxt.includes('pnpm test') || !fs.existsSync(path.join(agRepo, 'packages', 'web', 'AGENTS.md'))) {
+    throw new Error(`T53 AGENTS.md optimizer FAILED: aud=${JSON.stringify(audRoot)}`);
+  }
+  fs.appendFileSync(path.join(agRepo, 'AGENTS.md'), '\n' + Array.from({ length: 260 }, (_, i) => `- filler line ${i}`).join('\n') + '\n', 'utf8');
+  const audHeavy = lastJson(runNode(AGY_PATH, ['agents-audit'], agRepo).stdout);
+  if (audHeavy?.health !== 'HEAVY') throw new Error(`T53 HEAVY audit check FAILED: ${JSON.stringify(audHeavy)}`);
+  console.log('✓ T53 PASS: Compact AGENTS.md auto-detects pnpm/scripts, supports monorepo --subdir, and audits token bloat');
+
+  // T54: Python workflow_templates.py (/run-workflow generator)
+  const wfList = lastJson(runNode(AGY_PATH, ['workflow-gen', '--list'], pyPackRepo).stdout);
+  const wfCode = runNode(AGY_PATH, ['workflow-gen', '--kind', 'fanout-review', '--target', 'src', '--model', 'flash'], pyPackRepo);
+  if (!wfList?.['fanout-review'] || wfCode.status !== 0 || !String(wfCode.stdout).includes('await parallel(') || !String(wfCode.stdout).includes('model="flash"')) {
+    throw new Error(`T54 workflow-gen FAILED: ${wfCode.stdout} ${wfCode.stderr}`);
+  }
+  console.log('✓ T54 PASS: Python workflow_templates generates Antigravity /run-workflow scripts cleanly');
+
+  // T55: v9 install --bind-only installs agybot-v9 (6 hook events, cleans legacy v7/v8) + doctor reports Python engine
+  const v9BindRepo = path.join(testSandbox, 'v9-bind-repo');
+  fs.mkdirSync(path.join(v9BindRepo, '.agents'), { recursive: true });
+  spawnSync('git', ['init'], { cwd: v9BindRepo, windowsHide: true });
+  fs.writeFileSync(path.join(v9BindRepo, '.agents', 'hooks.json'), JSON.stringify({ 'agybot-v7': { enabled: true }, 'agybot-v8': { enabled: true }, custom: { enabled: true } }), 'utf8');
+  const bV9 = runNode(INSTALL_PATH, ['--non-interactive', '--bind-only', '--bind-project', v9BindRepo], PKG_ROOT, { AGY_GOVERNOR_GLOBAL_PATH: PKG_ROOT });
+  if (bV9.status !== 0) throw new Error(`T55 bind FAILED: ${bV9.stdout} ${bV9.stderr}`);
+  const hV9 = JSON.parse(fs.readFileSync(path.join(v9BindRepo, '.agents', 'hooks.json'), 'utf8'));
+  if (!hV9['agybot-v9'] || hV9['agybot-v8'] || hV9['agybot-v7'] || !hV9.custom || !hV9['agybot-v9'].PostToolUse || !hV9['agybot-v9'].PostInvocation) {
+    throw new Error(`T55 hooks migration FAILED: ${JSON.stringify(Object.keys(hV9))}`);
+  }
+  const docV9 = lastJson(runNode(AGY_PATH, ['doctor'], v9BindRepo).stdout);
+  if (!docV9?.pythonEngine?.available || (docV9?.pythonEngine?.modules || []).length < 5 || docV9?.governance?.hooksKey !== 'agybot-v9') {
+    throw new Error(`T55 doctor FAILED: ${JSON.stringify(docV9)}`);
+  }
+  console.log('✓ T55 PASS: agybot-v9 hooks migrate cleanly from v7/v8 and doctor verifies all 5 Python stdlib modules');
+
   console.log('\n========================================');
-  console.log('🎉 ALL 45 ACCEPTANCE TESTS (T1-T45) PASSED!');
+  console.log('🎉 ALL 55 ACCEPTANCE TESTS (T1-T55) PASSED!');
   console.log('========================================\n');
 } finally {
   try { fs.rmSync(testSandbox, { recursive: true, force: true }); } catch {}

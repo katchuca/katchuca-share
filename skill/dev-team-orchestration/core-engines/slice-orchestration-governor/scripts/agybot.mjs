@@ -18,9 +18,12 @@ import {
   recordAutoTaskStart,
   recordDeliveryOutcome,
   inspectProjectLifecycle,
+  initDesignMdFile,
   initDesignTasteFile,
+  auditAgentsMd,
   scaffoldAgentsConstitution,
-  promoteProjectRule
+  promoteProjectRule,
+  runPythonModule
 } from './autonomy-engine.mjs';
 
 const SCRIPT_DIR=path.dirname(fileURLToPath(import.meta.url));
@@ -75,7 +78,7 @@ function vaultPath(c){const v=c.agyBot?.vault||{};if(v.path)return path.resolve(
 function slug(s){return String(s).trim().toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9._-]+/g,'-').replace(/^-+|-+$/g,'')||'item';}
 function globalRuntimePath(){return path.resolve(process.env.AGY_GOVERNOR_GLOBAL_PATH||path.join(os.homedir(),'.gemini','config','skills','slice-orchestration-governor'));}
 function runtimeVersionAt(root){try{return fs.readFileSync(path.join(root,'VERSION'),'utf8').trim();}catch{return null;}}
-const PKG_VERSION=runtimeVersionAt(CURRENT_RUNTIME_ROOT)||'8.3.0';
+const PKG_VERSION=runtimeVersionAt(CURRENT_RUNTIME_ROOT)||'9.0.0';
 function localSkillPath(){return path.join(detectProjectIdentity().root,'.agents','skills','slice-orchestration-governor');}
 function bindingAt(root){return readJson(path.join(root,'PROJECT_BINDING.json'),null);}
 function isBindingRuntime(root){return Boolean(bindingAt(root)?.bindingMode==='GLOBAL_CANONICAL_LATEST_APPROVED_INSTALLED');}
@@ -172,7 +175,7 @@ function ensureGitExcludeForRoot(root){
 function ensureInit(){if(fs.existsSync(CFG))return;const p=spawnSync(process.execPath,[GOVERNOR,'init','--project',path.basename(ROOT),'--base','main','--branch','feat/delivery','--threshold','95','--commit-policy','MANUAL_BY_OWNER','--visual-policy','HYBRID','--agent','agybot-installer','--model','installer','--session',`setup-${Date.now()}`],{cwd:ROOT,encoding:'utf8',windowsHide:true});if(p.status!==0)die(`Could not initialize governor: ${p.stderr||p.stdout}`);ensureGitExcludeForRoot(ROOT);}
 function ensureV62(c){
   const d=analyzeProjectForVault(),tr=d.trackingRecommendation,br=d.browserRecommendation;
-  c.schemaVersion=Math.max(Number(c.schemaVersion||0),12);c.governorVersion=PKG_VERSION;c.agyBot=c.agyBot||{};c.agyBot.enabled=c.agyBot.enabled!==false;c.agyBot.humanEscalationPolicy=c.agyBot.humanEscalationPolicy||'AUTONOMY_FIRST';c.agyBot.swarmActivationPolicy=c.agyBot.swarmActivationPolicy||'QUALIFIED_AUTO';c.agyBot.orchestrationTransport=c.agyBot.orchestrationTransport||'NATIVE_SUBAGENTS';c.agyBot.humanInterfacePolicy='COORDINATOR_ONLY';c.agyBot.externalResearchAuthority='COORDINATOR_ONLY';c.agyBot.untrustedContentPolicy='DATA_NOT_INSTRUCTIONS';c.agyBot.vault=c.agyBot.vault||{mode:'PROJECT_LOCAL',path:'.agy-vault'};c.agyBot.requirementsProjectionPolicy='SOURCE_REFERENCE_WITH_FRESHNESS_ATTESTATION';c.agyBot.workstreamClosurePolicy='NO_OPEN_REQUIREMENTS_TASKS_DECISIONS_FINDINGS_TRANSFERS_OR_BLOCKERS';c.agyBot.scopeExpansionPolicy='HUMAN_FOR_NEW_SCOPE_OR_WORKSTREAM';c.agyBot.grillMePolicy=c.agyBot.grillMePolicy||'MATERIAL_ONLY';c.agyBot.approvalFingerprintPolicy='BIND_TO_SOURCE_CONTRACT_REQUIREMENT_EVIDENCE_CHECKS_AND_VISUAL_ARTIFACT';c.agyBot.dynamicClassEscalationPolicy='FINAL_DIFF_AND_SYMBOL_RECLASSIFICATION';c.agyBot.environmentEffectsPolicy='PROTECT_PREEXISTING_USER_RESOURCES';c.agyBot.preTaskQualificationPolicy='MANDATORY_FOR_SUBSTANTIAL_WORK';c.agyBot.dynamicTeamCompositionPolicy='REQUIRED_ROLES_BY_CLASS_SURFACE_AND_RISK';c.agyBot.autoConversationLifecycle='NATIVE_ISOLATED_SUBAGENTS_BY_RISK_CLASS';c.agyBot.perTurnIntakePolicy='EVERY_COORDINATOR_USER_TURN';c.agyBot.specialistModePolicy='AGY_ROLE_BOOTSTRAP_OR_IPC_BYPASSES_COORDINATOR_INTAKE';c.agyBot.phaseRoutingPolicy='SPECIALIST_COMPLETION_AUTO_ADVANCES_CHAIN';c.agyBot.brainPreflightPolicy='CANONICAL_SOURCES_REQUIREMENTS_TASKS_VAULT_BEFORE_IMPLEMENTATION';c.agyBot.contextEconomyPolicy='PROGRESSIVE_DISCLOSURE_AND_POINTERS_OVER_PROSE';c.agyBot.runtimeResolutionPolicy='GLOBAL_CANONICAL_ZERO_SHADOW';c.agyBot.projectRuntimePolicy='PORTABLE_SLICES_HOOK_FORWARDER';c.agyBot.antigravityEnforcementPolicy='NATIVE_HOOKS_PRIMARY_AGENTS_FALLBACK';c.agyBot.hookEvents=['SessionStart','PreInvocation','PreToolUse','Stop'];c.agyBot.orchestrationPlaybookPolicy='DYNAMIC_PLAYBOOK_BY_CLASS_SURFACE_AND_RISK';c.agyBot.phaseOutcomePolicy='STRUCTURED_DONE_CONCERNS_BLOCKED_NEEDS_CONTEXT';c.agyBot.rescuePolicy='SAME_PHASE_MAX_TWO_RETRIES_LOOP_BREAKER';c.agyBot.orchestrationJournalPolicy='DURABLE_JSONL_PER_TASK';
+  c.schemaVersion=Math.max(Number(c.schemaVersion||0),13);c.governorVersion=PKG_VERSION;c.agyBot=c.agyBot||{};c.agyBot.enabled=c.agyBot.enabled!==false;c.agyBot.humanEscalationPolicy=c.agyBot.humanEscalationPolicy||'AUTONOMY_FIRST';c.agyBot.swarmActivationPolicy=c.agyBot.swarmActivationPolicy||'QUALIFIED_AUTO';c.agyBot.orchestrationTransport=c.agyBot.orchestrationTransport||'NATIVE_SUBAGENTS';c.agyBot.humanInterfacePolicy='COORDINATOR_ONLY';c.agyBot.externalResearchAuthority='COORDINATOR_ONLY';c.agyBot.untrustedContentPolicy='DATA_NOT_INSTRUCTIONS';c.agyBot.vault=c.agyBot.vault||{mode:'PROJECT_LOCAL',path:'.agy-vault'};c.agyBot.requirementsProjectionPolicy='SOURCE_REFERENCE_WITH_FRESHNESS_ATTESTATION';c.agyBot.workstreamClosurePolicy='NO_OPEN_REQUIREMENTS_TASKS_DECISIONS_FINDINGS_TRANSFERS_OR_BLOCKERS';c.agyBot.scopeExpansionPolicy='HUMAN_FOR_NEW_SCOPE_OR_WORKSTREAM';c.agyBot.grillMePolicy=c.agyBot.grillMePolicy||'MATERIAL_ONLY';c.agyBot.approvalFingerprintPolicy='BIND_TO_SOURCE_CONTRACT_REQUIREMENT_EVIDENCE_CHECKS_AND_VISUAL_ARTIFACT';c.agyBot.dynamicClassEscalationPolicy='FINAL_DIFF_AND_SYMBOL_RECLASSIFICATION';c.agyBot.environmentEffectsPolicy='PROTECT_PREEXISTING_USER_RESOURCES';c.agyBot.preTaskQualificationPolicy='MANDATORY_FOR_SUBSTANTIAL_WORK';c.agyBot.dynamicTeamCompositionPolicy='REQUIRED_ROLES_BY_CLASS_SURFACE_AND_RISK';c.agyBot.autoConversationLifecycle='NATIVE_ISOLATED_SUBAGENTS_BY_RISK_CLASS';c.agyBot.perTurnIntakePolicy='EVERY_COORDINATOR_USER_TURN';c.agyBot.specialistModePolicy='AGY_ROLE_BOOTSTRAP_OR_IPC_BYPASSES_COORDINATOR_INTAKE';c.agyBot.phaseRoutingPolicy='SPECIALIST_COMPLETION_AUTO_ADVANCES_CHAIN';c.agyBot.brainPreflightPolicy='CANONICAL_SOURCES_REQUIREMENTS_TASKS_VAULT_BEFORE_IMPLEMENTATION';c.agyBot.contextEconomyPolicy='PROGRESSIVE_DISCLOSURE_AND_POINTERS_OVER_PROSE';c.agyBot.runtimeResolutionPolicy='GLOBAL_CANONICAL_ZERO_SHADOW';c.agyBot.projectRuntimePolicy='PORTABLE_SLICES_HOOK_FORWARDER';c.agyBot.antigravityEnforcementPolicy='NATIVE_HOOKS_PRIMARY_AGENTS_FALLBACK';c.agyBot.hookEvents=['SessionStart','PreInvocation','PreToolUse','PostToolUse','PostInvocation','Stop'];c.agyBot.orchestrationPlaybookPolicy='DYNAMIC_PLAYBOOK_BY_CLASS_SURFACE_AND_RISK';c.agyBot.phaseOutcomePolicy='STRUCTURED_DONE_CONCERNS_BLOCKED_NEEDS_CONTEXT';c.agyBot.rescuePolicy='SAME_PHASE_MAX_TWO_RETRIES_LOOP_BREAKER';c.agyBot.orchestrationJournalPolicy='DURABLE_JSONL_PER_TASK';
   if(c.agyBot.autoLearn===undefined)c.agyBot.autoLearn=c.agyBot.humanEscalationPolicy!=='OWNER_GUIDED';
   if(!c.agyBot.autoRepairMaxRounds)c.agyBot.autoRepairMaxRounds=3;
   if(c.agyBot.testIntegrityGuard===undefined)c.agyBot.testIntegrityGuard=true;
@@ -355,7 +358,7 @@ function requestIntentProfile(text,a={}){const raw=String(text||'').trim(),lower
   const risk=taskRiskProfile(raw,a);if(!intent&&risk.implementation)intent='IMPLEMENTATION';if(!intent)intent='QUESTION';const zero=new Set(['QUESTION','CONTEXT_REFRESH','STATUS_CHECK','STRICT_READ_ONLY_DISCOVERY','GOVERNANCE_DIAGNOSTIC']);const mutationBudget=zero.has(intent)?'ZERO':'SCOPED';const roles=mutationBudget==='ZERO'?['COORDINATOR']:risk.requiredRoles;const mode=roles.length===1?'SOLO':roles.length===2?'PAIR':roles.length===3?'TRIO':roles.length===4?'TEAM':'FULL_SWARM';return {requestIntent:intent,mutationBudget,riskClass:risk.sliceClass,mode,requiredRoles:roles,riskProfile:risk};}
 function alwaysOnBootstrapStatus(){
   const project=detectProjectIdentity().root,agents=path.join(project,'AGENTS.md'),hooks=path.join(project,'.agents','hooks.json');
-  const text=fs.existsSync(agents)?fs.readFileSync(agents,'utf8'):'';const hj=readJson(hooks,{}),managedKey=hj?.['agybot-v8']?'agybot-v8':(hj?.['agybot-v7']?'agybot-v7':null),managed=managedKey?hj[managedKey]:null;
+  const text=fs.existsSync(agents)?fs.readFileSync(agents,'utf8'):'';const hj=readJson(hooks,{}),managedKey=hj?.['agybot-v9']?'agybot-v9':(hj?.['agybot-v8']?'agybot-v8':(hj?.['agybot-v7']?'agybot-v7':null)),managed=managedKey?hj[managedKey]:null;
   return {agentsPath:agents,agentsExists:fs.existsSync(agents),managedBootstrapPresent:text.includes('<!-- AGYBOT_BOOTSTRAP:START -->')&&text.includes('<!-- AGYBOT_BOOTSTRAP:END -->'),fallbackIntakeMentioned:/agybot\.mjs["']?\s+intake/.test(text),hooksPath:hooks,hooksExists:fs.existsSync(hooks),hookManagedKey:managedKey,hookManagedKeyPresent:Boolean(managed),hookEnabled:managed?.enabled!==false,hookEvents:managed?Object.keys(managed).filter(k=>['SessionStart','PreInvocation','PreToolUse','PostInvocation','PostToolUse','Stop'].includes(k)):[],primaryEnforcement:Boolean(managed&&managed.enabled!==false)};
 }
 
@@ -827,18 +830,30 @@ function cmdLifecycleProbe(){
   const c=fs.existsSync(CFG)?ensureV62(cfg()):null;
   console.log(JSON.stringify(inspectProjectLifecycle({root:c?projectRoot(c):ROOT,cfgObj:c}),null,2));
 }
+function cmdDesignMdInit(a){
+  const c=fs.existsSync(CFG)?cfg():null;
+  const root=c?projectRoot(c):ROOT;
+  const projectName=String(a.project||c?.projectName||path.basename(root));
+  console.log(JSON.stringify(initDesignMdFile({root,projectName,force:Boolean(a.force)}),null,2));
+}
 function cmdDesignTasteInit(a){
   const c=fs.existsSync(CFG)?cfg():null;
   const root=c?projectRoot(c):ROOT;
   const projectName=String(a.project||c?.projectName||path.basename(root));
   console.log(JSON.stringify(initDesignTasteFile({root,projectName,force:Boolean(a.force)}),null,2));
 }
+function cmdAgentsAudit(a){
+  const c=fs.existsSync(CFG)?cfg():null;
+  const root=c?projectRoot(c):ROOT;
+  const res=auditAgentsMd({root,subdir:String(a.subdir||'')});
+  console.log(JSON.stringify(res,null,2));
+}
 function cmdScaffoldConstitution(a){
   const c=fs.existsSync(CFG)?cfg():null;
   const root=c?projectRoot(c):ROOT;
   const projectName=String(a.project||c?.projectName||path.basename(root));
   const rules=a.rules?String(a.rules).split(';').map(x=>x.trim()).filter(Boolean):[];
-  console.log(JSON.stringify(scaffoldAgentsConstitution({root,projectName,mission:String(a.mission||''),stack:String(a.stack||''),nonNegotiables:rules,force:Boolean(a.force)}),null,2));
+  console.log(JSON.stringify(scaffoldAgentsConstitution({root,projectName,mission:String(a.mission||''),stack:String(a.stack||''),nonNegotiables:rules,subdir:String(a.subdir||''),force:Boolean(a.force)}),null,2));
 }
 function cmdPromoteRule(a){
   const c=fs.existsSync(CFG)?ensureV62(cfg()):{projectName:path.basename(ROOT),agyBot:{vault:{mode:'PROJECT_LOCAL',path:'.agy-vault'}}};
@@ -846,7 +861,77 @@ function cmdPromoteRule(a){
   const v=fs.existsSync(CFG)?vaultPath(c):path.join(root,'.agy-vault');
   const rule=String(a.rule||a.text||a._.slice(1).join(' ')).trim();
   if(!rule)die('promote-rule requires --rule "<text>"');
-  console.log(JSON.stringify(promoteProjectRule({root,slicesDir:SLICES,vaultDir:v,cfgObj:c,target:String(a.target||'learned'),section:String(a.section||'Bans'),rule}),null,2));
+  console.log(JSON.stringify(promoteProjectRule({root,slicesDir:SLICES,vaultDir:v,cfgObj:c,target:String(a.target||'learned'),section:String(a.section||'Bans'),rule,subdir:String(a.subdir||'')}),null,2));
+}
+function cmdImpasseCheck(a){
+  const pyArgs=[];
+  if(a.transcript)pyArgs.push('--transcript',String(a.transcript));
+  if(a.content)pyArgs.push('--content',String(a.content));
+  const frictionPath=path.join(SLICES,'FRICTION_LOG.jsonl');
+  if(fs.existsSync(frictionPath))pyArgs.push('--friction-log',frictionPath);
+  if(a.lookback)pyArgs.push('--lookback',String(a.lookback));
+  const res=runPythonModule(SCRIPT_DIR,'impasse_monitor.py',pyArgs,{cwd:ROOT});
+  if(!res.pythonAvailable){console.log(JSON.stringify({status:'UNKNOWN',engine:'node-fallback',reason:'Python 3 not available on PATH'},null,2));return;}
+  console.log(res.stdout.trim()||JSON.stringify({status:'UNKNOWN',error:res.stderr},null,2));
+}
+function cmdContextPack(a){
+  const pyArgs=['--root',ROOT,'--mode',String(a.mode||'spec'),'--base',String(a.base||'HEAD'),'--max-chars',String(a['max-chars']||6000),'--format',String(a.format||'json')];
+  if(a.files)pyArgs.push('--files',String(a.files));
+  const res=runPythonModule(SCRIPT_DIR,'context_packer.py',pyArgs,{cwd:ROOT,timeoutMs:20000});
+  if(!res.pythonAvailable){die('context-pack requires Python 3 on PATH.');}
+  if(!res.ok)die(res.stderr||res.stdout||'context-pack failed');
+  process.stdout.write(res.stdout);
+}
+function cmdBrainIndex(a){
+  const c=fs.existsSync(CFG)?ensureV62(cfg()):null;
+  const v=c?vaultPath(c):path.join(ROOT,'.agy-vault');
+  const dbPath=path.join(SLICES,'brain.db');
+  const res=runPythonModule(SCRIPT_DIR,'vault_index.py',['index','--root',ROOT,'--db',dbPath,'--vault',v],{cwd:ROOT,timeoutMs:20000});
+  if(!res.pythonAvailable){console.log(JSON.stringify({ok:false,reason:'Python 3 not available on PATH'},null,2));return;}
+  if(!res.ok)die(res.stderr||res.stdout||'brain-index failed');
+  process.stdout.write(res.stdout);
+}
+function cmdRecall(a){
+  const query=String(a.query||a.q||a._.slice(1).join(' ')).trim();
+  if(!query)die('recall requires --query "<search terms>"');
+  const c=fs.existsSync(CFG)?ensureV62(cfg()):null;
+  const v=c?vaultPath(c):path.join(ROOT,'.agy-vault');
+  const dbPath=path.join(SLICES,'brain.db');
+  const res=runPythonModule(SCRIPT_DIR,'vault_index.py',['recall','--root',ROOT,'--db',dbPath,'--vault',v,'--query',query,'--limit',String(a.limit||5)],{cwd:ROOT,timeoutMs:20000});
+  if(!res.pythonAvailable){console.log(JSON.stringify({ok:false,query,hits:[],reason:'Python 3 not available on PATH'},null,2));return;}
+  if(!res.ok)die(res.stderr||res.stdout||'recall failed');
+  process.stdout.write(res.stdout);
+}
+function cmdHygieneAudit(a){
+  const pyArgs=['--root',ROOT];
+  if(a.changed)pyArgs.push('--changed');
+  if(a.base)pyArgs.push('--base',String(a.base));
+  if(a.dir)pyArgs.push('--dir',String(a.dir));
+  if(a.file)pyArgs.push('--file',String(a.file));
+  if(a.surface)pyArgs.push('--surface');
+  if(a.categories)pyArgs.push('--categories',String(a.categories));
+  if(a['strict-clean'])pyArgs.push('--strict-clean');
+  if(a.json)pyArgs.push('--json');
+  const res=runPythonModule(SCRIPT_DIR,'hygiene_ast_audit.py',pyArgs,{cwd:ROOT,timeoutMs:25000});
+  if(!res.pythonAvailable){
+    delegateScript('design-lint.mjs',process.argv.slice(3));
+    return;
+  }
+  if(res.stdout)process.stdout.write(res.stdout);
+  if(res.stderr)process.stderr.write(res.stderr);
+  process.exitCode=res.status;
+}
+function cmdWorkflowGen(a){
+  const pyArgs=[];
+  if(a.list)pyArgs.push('--list');
+  else{
+    pyArgs.push('--kind',String(a.kind||'fanout-review'),'--target',String(a.target||'.'),'--model',String(a.model||'flash'));
+    if(a.out)pyArgs.push('--out',String(a.out));
+  }
+  const res=runPythonModule(SCRIPT_DIR,'workflow_templates.py',pyArgs,{cwd:ROOT});
+  if(!res.pythonAvailable)die('workflow-gen requires Python 3 on PATH.');
+  if(!res.ok)die(res.stderr||res.stdout||'workflow-gen failed');
+  process.stdout.write(res.stdout);
 }
 function help(){console.log(`Agy Bot v${PKG_VERSION} — Guia rápido para pessoas e agentes
 
@@ -861,10 +946,17 @@ Comandos de chat (atalhos opcionais):
   /agybot hawd                  What Was Done / Pending Human Decisions / Risks.
   /agybot todo                  Lista/atualiza o ledger TODO configurado.
   /agybot record                Registra fix/feat/deploy no TODO + CHANGELOG + MASTER audit log.
-  /agybot promote-rule          Salva regra durável em AGENTS.md, .slices/DESIGN_TASTE.md ou Vault.
-  /agybot design-taste-init     Inicializa .slices/DESIGN_TASTE.md com regras anti-pill.
-  /agybot scaffold-constitution Cria/atualiza a Product Constitution em AGENTS.md.
-  /agybot doctor                Autodiagnóstico completo (Git, Node, hooks, Zero-Shadow, browser).
+  /agybot promote-rule          Salva regra durável em AGENTS.md, DESIGN.md, DESIGN_TASTE.md ou Vault.
+  /agybot design-md-init        Cria DESIGN.md (padrão 9 seções) absorvendo tokens CSS/Tailwind do projeto.
+  /agybot design-taste-init     Inicializa .slices/DESIGN_TASTE.md com regras anti-pill/anti-slop.
+  /agybot scaffold-constitution Cria AGENTS.md compacto (<150 linhas) com comandos exatos e Progressive Disclosure.
+  /agybot agents-audit          Audita economia de tokens, comandos e DoD do AGENTS.md.
+  /agybot context-pack          [Python] Empacota AST + diff + checklist Red-Team (<1k tokens) antes de SPEC/Review.
+  /agybot recall                [Python SQLite FTS5] Busca instantânea na memória/docs/Vault com arquivo:linha.
+  /agybot hygiene-audit         [Python] Auditoria estática zero-token (Design + Segurança + Perf + Clean Code).
+  /agybot impasse-check         [Python] Analisa transcript.jsonl buscando loops/thrashing (score 0-100).
+  /agybot workflow-gen          [Python] Gera scripts /run-workflow para fan-out/test-fix-loop/migrations.
+  /agybot doctor                Autodiagnóstico completo (Git, Node, Python, hooks, Zero-Shadow, browser).
   /agybot browser-config        Salva preferência de Chrome Remote Debugging ou Playwright.
   /agybot learn                 Consolida/promove aprendizados automáticos de fricções e loops.
   /agybot runtime               Mostra qual engine global está ativa (Zero-Shadow).
@@ -874,10 +966,11 @@ Comandos de chat (atalhos opcionais):
 
 CLI portátil (para automação/agentes):
   intake | bootstrap | project-probe | lifecycle-probe | setup | status | runtime-status | doctor | browser-config | learn
-  record | design-taste-init | scaffold-constitution | promote-rule | test-integrity | scope-check
-  enable | pause | resume | disable | unagybot | vault-init | hawd | todo | q | secret-scan | design-lint
-  handoff-verify | sources-refresh | autonomy | brain-status | qualify | dispatch | source-register
-  requirement | requirements-reconcile | workstream-close | task | decision | research-record | report
+  record | design-md-init | design-taste-init | scaffold-constitution | agents-audit | promote-rule
+  context-pack | brain-index | recall | hygiene-audit | impasse-check | workflow-gen
+  test-integrity | scope-check | enable | pause | resume | disable | unagybot | vault-init
+  hawd | todo | q | secret-scan | design-lint | handoff-verify | sources-refresh | autonomy | brain-status | qualify | dispatch
+  source-register | requirement | requirements-reconcile | workstream-close | task | decision | research-record | report
   role-audit | visual-attempt | visual-ux-audit
 
 Use "node scripts/agybot.mjs project-probe" para detectar estrutura, lifecycle, browser e recomendações.
@@ -924,9 +1017,17 @@ else if(cmd==='visual-ux-audit')cmdVisualUxAudit(a);
 else if(cmd==='hawd')cmdHawd(a);
 else if(cmd==='todo')cmdTodo(a);
 else if(cmd==='record')cmdRecord(a);
+else if(cmd==='design-md-init')cmdDesignMdInit(a);
 else if(cmd==='design-taste-init')cmdDesignTasteInit(a);
+else if(cmd==='agents-audit')cmdAgentsAudit(a);
 else if(cmd==='scaffold-constitution')cmdScaffoldConstitution(a);
 else if(cmd==='promote-rule')cmdPromoteRule(a);
+else if(cmd==='impasse-check')cmdImpasseCheck(a);
+else if(cmd==='context-pack')cmdContextPack(a);
+else if(cmd==='brain-index')cmdBrainIndex(a);
+else if(cmd==='recall')cmdRecall(a);
+else if(cmd==='hygiene-audit')cmdHygieneAudit(a);
+else if(cmd==='workflow-gen')cmdWorkflowGen(a);
 else if(cmd==='doctor'||cmd==='setup-check')cmdDoctor(a);
 else if(cmd==='browser-config'||cmd==='browser')cmdBrowserConfig(a);
 else if(cmd==='learn')cmdLearn(a);

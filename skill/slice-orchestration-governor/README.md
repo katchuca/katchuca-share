@@ -1,15 +1,28 @@
-# Slice Orchestration Governor v8.3.0
+# Slice Orchestration Governor v9.0.0
 
-> **GitHub-Ready Plug-and-Play Total-Autonomy Engineering Governor (Multilingual · Auto TODO/CHANGELOG/MASTER · Greenfield/Brownfield Playbooks · Anti-Pill Gate · Chrome Debugging & Playwright Preflight · Layer-2 Integrity)**
+> **GitHub-Ready Plug-and-Play Total-Autonomy Engineering Governor (Zero-Dependency Python 3 Stdlib Quota Engine · Antigravity v9 Native Hooks · Compact `AGENTS.md` + 9-Section `DESIGN.md` · Dual-Model Orchestrator / `/run-workflow` / `/swarm` · Anti-Pill & Security Static Audit · Continuous `/learn`)**
 
-## Why v8.3.0
-1. **Real Automatic Tracking (`autoUpdateTodo` + `autoUpdateChangelog` + Audit Log):** `dispatch` opens TODO entries automatically, verified `handoff-verify` (or explicit `agybot record`) closes TODOs, prepends structured dated entries to `CHANGELOG.md`, and logs non-slice work into `MASTER_SLICE_CHECKLIST.md` (`--skip-tracking` opts out).
-2. **Duplicate-Free `MASTER_SLICE_CHECKLIST.md` Projection:** Both `agybot.mjs` and `slice-governor.mjs` collapse repeated `CANONICAL_REQUIREMENTS_PROJECTION` blocks deterministically.
-3. **Greenfield & Brownfield Playbooks (`lifecycle-probe`, `scaffold-constitution`, `design-taste-init`, `promote-rule`):** Automatically detects projects built from scratch vs existing codebases, places Product Constitution above `AGYBOT_BOOTSTRAP` in `AGENTS.md`, scaffolds `.slices/DESIGN_TASTE.md`, and persists chat rules into `AGENTS.md`, `DESIGN_TASTE.md`, or Vault learnings.
-4. **Deterministic Anti-Pill & Anti-Slop Design Gate (`design-lint` U1/U9/U26/U26_DENSITY):** Flags decorative eyebrow-pills, hardcoded fake `NEW`/`AI`/`PRO`/`LIVE`/`FREE`/`BETA` pills, non-interactive `rounded-full` pills, and pill overcrowding (`>= 3`), while preserving interactive buttons/tabs and `.slices/DESIGN_TASTE.md` (`## Keep`/`## Off`).
-5. **100% Standalone White-Label & Zero-Shadow Package:** Universal multilingual intent classification, `intake --directive` mid-turn recovery, `chrome://inspect/#remote-debugging` + Playwright preflight, `autoLearn`, Layer-2 `test-integrity`, `scope-check`, `doctor`, and `.git/info/exclude` cleanliness.
+## Why v9.0.0
+1. **Zero-Dependency Python 3 Stdlib Quota-Saving Engine (`scripts/py/`, `0` `pip install`):**
+   - `agybot recall` / `brain-index` (`vault_index.py`): incremental local SQLite + FTS5 search returning exact `file:line` excerpts in ~250 tokens instead of reading dozens of full files.
+   - `agybot context-pack` (`context_packer.py`): AST outlines + compact `git diff -U3` + Red-Team attack vectors (`spec|security|performance|logic`) under a strict character/token cap.
+   - `agybot hygiene-audit` (`hygiene_ast_audit.py`): single-pass zero-token static auditor covering Anti-Pill/Anti-Slop (`U1`–`U26`, `D1_HSCREEN` `100dvh`, `D2_EMOJI_UI`, `D3_SCROLL_LISTENER`, `D4_FAKE_PLACEHOLDER`, `D5_META_LABEL`, `D6_NESTED_CARD`), Security (`S1_PII_LOG`, `S2_SQL_CONCAT`, `S3_DANGEROUS_HTML`, `S4_UNSAFE_TLS_OR_DEBUG`), Class C SQL/Perf (`P1_N_PLUS_ONE`, `P2_SELECT_STAR`, `P3_UNSAFE_MIGRATION`), and Clean Code (`C1_LONG_FUNCTION`, `C2_HIGH_ARITY`).
+   - `agybot impasse-check` (`impasse_monitor.py`): automatic `PreInvocation` + CLI analysis of `transcript.jsonl` & `FRICTION_LOG.jsonl` detecting apology/retry loops, read thrashing, and consecutive tool errors (`score 0–100` + slice score penalty).
+   - `agybot workflow-gen` (`workflow_templates.py`): emits quota-efficient Antigravity `/run-workflow` Python scripts (`fanout-review`, `test-fix-loop`, `migration-audit`).
+2. **Antigravity v9 Native Hooks (`agybot-v9`) & Zero False-Positive Blocks:**
+   - Uses official `ephemeralMessage` in `PreInvocation` so transient receipts never inflate permanent context.
+   - `PreToolUse` auto-intakes routine scoped work under `AUTONOMY_FIRST` (eliminating needless lockouts) while keeping high-risk `deploy`/`remote`/`worktree` & destructive commands strictly gated, and uses **`PreToolUse.overwrite`** to strip pasted `PS C:\>` prompt prefixes and route piped test commands (`npm test | tail`) through `q.mjs` automatically.
+   - Adds **`PostToolUse`** (automatic tool error recording into `FRICTION_LOG.jsonl`) and **`PostInvocation`**, cleaning legacy `agybot-v7`/`agybot-v8` keys on upgrade.
+3. **Compact `AGENTS.md` Economy + 9-Section `DESIGN.md` + `/learn`:**
+   - `scaffold-constitution` creates token-efficient `<150`-line `AGENTS.md` with auto-detected exact commands (`pnpm`/`yarn`/`bun`/`npm`/`pytest`/`cargo`/`go`), Progressive Disclosure index, Definition of Done, and monorepo `--subdir` support; `agents-audit` monitors line/token bloat (`> 250` lines).
+   - `design-md-init` absorbs existing CSS/Tailwind tokens into a 9-section project-owned `DESIGN.md`; `promote-rule --target agents|design|taste|learned` persists `/learn` & `/grill-me` decisions cleanly.
+4. **Modern Antigravity Orchestration Routing (`references/v9-orchestration-and-workflows.md`):**
+   - Right-sized routing across Dual-Model **Orchestrator** (Planner + Builder), **`/run-workflow`** (Python Dynamic Workflows), **`/swarm`**, **`/teamwork`**, **`/goal`**, **`/btw`**, **`/browser`**, **`/learn`**, and **`/automation`**.
 
-See [INSTALL.md](INSTALL.md) for quick setup & project binding. Authoritative release gate: `node scripts/self-test-v8.3.0.mjs`.
+See [INSTALL.md](INSTALL.md) for quick setup & project binding. Authoritative release gate: `node scripts/self-test-v9.0.0.mjs`.
+
+## What changed in v8.3.0
+- Automatic TODO + CHANGELOG + MASTER Audit Log tracking, duplicate `CANONICAL_REQUIREMENTS_PROJECTION` fix, Greenfield/Brownfield playbooks, Anti-Pill `design-lint` (`U1/U9/U26`), and standalone white-label cleanup.
 
 ## What changed in v8.2.0
 - Universal language-agnostic intent classification (`AUTONOMY_FIRST`), mid-turn `intake --directive` unblock, Chrome Remote Debugging (`chrome://inspect/#remote-debugging`) + Playwright preflight, `autoLearn`, `doctor`, `scope-check`, Layer-2 `test-integrity`, and Onboarding Q7 shortcut tour.

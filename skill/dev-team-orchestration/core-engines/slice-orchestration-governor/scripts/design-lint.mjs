@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Static UI & Anti-Slop / Anti-Pill Linter for Slice Orchestration Governor v8.3.0.
- * Enforces AGY_UX_V2 heuristics with project taste file (.slices/DESIGN_TASTE.md) precedence.
+ * Static UI & Anti-Slop / Anti-Pill Linter for Slice Orchestration Governor v9.0.0 (Node fallback).
+ * Enforces AGY_UX_V2 + DESIGN.md heuristics with DESIGN.md / .slices/DESIGN_TASTE.md precedence.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,7 +22,7 @@ function parseArgs(argv) {
 
 function loadDisabledRules(root) {
   const disabled = new Set();
-  for (const rel of ['.slices/DESIGN_TASTE.md', '.unslop-ui/taste.md']) {
+  for (const rel of ['DESIGN.md', '.slices/DESIGN_TASTE.md', '.unslop-ui/taste.md']) {
     const p = path.join(root, rel);
     if (!fs.existsSync(p)) continue;
     const lines = fs.readFileSync(p, 'utf8').split(/\r?\n/);
@@ -31,7 +31,7 @@ function loadDisabledRules(root) {
       if (/^##\s+Off\b/i.test(l)) { inOff = true; continue; }
       if (/^##\s+/.test(l)) { inOff = false; continue; }
       if (inOff) {
-        const m = l.match(/[-*]\s*(U\d+(?:_DENSITY)?|T\d+)/i);
+        const m = l.match(/[-*]\s*([A-Z]\d+(?:_[A-Z0-9]+)?)/i);
         if (m) disabled.add(m[1].toUpperCase());
       }
     }
@@ -102,6 +102,11 @@ const CHECKS = [
   }, msg: 'Off-scale arbitrary spacing (U18: snap to project spacing tokens / 4px grid)' },
   { id: 'U17', surface: true, re: /\bbg-clip-text\b|shadow-\[0_0_\d+px_/, guard: () => true, msg: 'Decorative gradient text or colored glow (U17 --surface)' },
   { id: 'U21', surface: false, re: />[^<\n]{1,40}\s→\s*<\/|\b(Learn more|Saiba mais|Clique aqui|Click here)\s*→/, guard: () => true, msg: 'Decorative arrow glyph after button/link label (U21)' },
+  { id: 'D1_HSCREEN', surface: false, re: /\bh-screen\b/, guard: l => !/100dvh/.test(l), msg: 'Use min-h-[100dvh] instead of h-screen for mobile viewport stability (D1)' },
+  { id: 'D2_EMOJI_UI', surface: false, re: /[\u{1F300}-\u{1FAFF}\u2600-\u26FF\u2700-\u27BF]/u, guard: () => true, msg: 'Emoji in UI source code; use project icon primitives/SVG (D2)' },
+  { id: 'D3_SCROLL_LISTENER', surface: false, re: /window\.addEventListener\s*\(\s*['"]scroll['"]|transition-(?:width|height)\b/, guard: () => true, msg: 'Avoid raw window scroll listeners or layout-property transitions (D3)' },
+  { id: 'D4_FAKE_PLACEHOLDER', surface: false, re: /\b(?:John Doe|Jane Doe|Sarah Chan|Acme Corp|Acme Inc|SmartFlow|1234567|99\.99%)\b/i, guard: () => true, msg: 'Generic AI placeholder data detected; use realistic domain fixtures (D4)' },
+  { id: 'D5_META_LABEL', surface: false, re: />\s*(?:SECTION|QUESTION|STEP|BLOCK)\s+0?\d\s*</i, guard: () => true, msg: 'Cheap meta-label (SECTION 01 / QUESTION 05) detected (D5)' }
 ];
 
 const args = parseArgs(process.argv.slice(2));

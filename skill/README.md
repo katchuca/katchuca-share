@@ -10,14 +10,14 @@ Todas as skills públicas gratuitas do ecossistema **kaTcHuca** ficam organizada
 
 | # | Skill | Versão | O que faz | Hub / Desbloqueio |
 |:-:|:--|:--:|:--|:--|
-| 1 | [`slice-orchestration-governor`](./slice-orchestration-governor/) | `v8.3.0` | Governador de engenharia autônoma *Zero-Shadow* para agentes de código (Greenfield/Brownfield, TODO/CHANGELOG automáticos, `design-lint`, `secret-scan`, preflight Chrome/Playwright) | [share.katchuca.workers.dev/r/slice-orchestration-governor](https://share.katchuca.workers.dev/r/slice-orchestration-governor) |
-| 2 | [`dev-team-orchestration`](./dev-team-orchestration/) | `v3.0.0` | Construtor automático de **time de dev com 7 bots especialistas + Tech Lead** que conversam entre si (**OpenMausBot**, **OpenBot**, **Paperclip**, **Grok Bot**, **OpenClaw** e CLIs/MCP) | [share.katchuca.workers.dev/r/dev-team-orchestration](https://share.katchuca.workers.dev/r/dev-team-orchestration) |
+| 1 | [`slice-orchestration-governor`](./slice-orchestration-governor/) | `v9.0.0` | Governador de engenharia autônoma *Zero-Shadow* com motor Python 3 stdlib zero-dependência (`recall` FTS5, `context-pack`, `hygiene-audit`, `impasse-check`), hooks `agybot-v9`, `AGENTS.md` enxuto, `DESIGN.md` em 9 seções e `/run-workflow` | [share.katchuca.workers.dev/r/slice-orchestration-governor](https://share.katchuca.workers.dev/r/slice-orchestration-governor) |
+| 2 | [`dev-team-orchestration`](./dev-team-orchestration/) | `v4.0.0` | Construtor automático de **time de dev com 7 bots especialistas + Tech Lead** sob Governor `v9.0.0`, com suporte seguro a equipes existentes (`--existing-team`), `--no-index` e adaptadores para **OpenMausBot**, **OpenBot**, **Paperclip**, **Grok Bot** e **OpenClaw** | [share.katchuca.workers.dev/r/dev-team-orchestration](https://share.katchuca.workers.dev/r/dev-team-orchestration) |
 
 ---
 
 ## Instalação Direta do GitHub
 
-### 1. `slice-orchestration-governor` (`v8.3.0`)
+### 1. `slice-orchestration-governor` (`v9.0.0`)
 
 **Windows (PowerShell):**
 ```powershell
@@ -29,7 +29,7 @@ git clone --depth 1 --filter=blob:none --sparse https://github.com/katchuca/katc
 git clone --depth 1 --filter=blob:none --sparse https://github.com/katchuca/katchuca-share.git /tmp/ks && git -C /tmp/ks sparse-checkout set skill/slice-orchestration-governor && node /tmp/ks/skill/slice-orchestration-governor/scripts/install.mjs --non-interactive --global-only && rm -rf /tmp/ks
 ```
 
-### 2. `dev-team-orchestration` (`v3.0.0`)
+### 2. `dev-team-orchestration` (`v4.0.0`)
 
 **Windows (PowerShell):**
 ```powershell

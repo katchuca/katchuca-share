@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * Antigravity Native Hook Enforcement — v8.0.1
- * Enforces intake receipts, CWD-resilient project resolution, TTY/self-check safety,
- * segmented command safety, schema/git protections, .env read/secret-bypass guards,
- * native subagent authorization, and friction telemetry.
+ * Antigravity Native Hook Enforcement — v9.0.0
+ * Supports SessionStart, PreInvocation (ephemeralMessage + Python impasse monitor),
+ * PreToolUse (zero false-positive auto-intake + Command-Only/Anti-Pipe overwrite + safety guards),
+ * PostToolUse (automatic error friction telemetry), PostInvocation, and Stop.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,9 +11,10 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { bootstrapRole } from './agentapi.mjs';
+import { runPythonModule } from './autonomy-engine.mjs';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
-const HOOK_VERSION = (() => { try { return fs.readFileSync(path.join(path.dirname(SCRIPT_DIR), 'VERSION'), 'utf8').trim(); } catch { return '8.3.0'; } })();
+const HOOK_VERSION = (() => { try { return fs.readFileSync(path.join(path.dirname(SCRIPT_DIR), 'VERSION'), 'utf8').trim(); } catch { return '9.0.0'; } })();
 const AGY = path.join(SCRIPT_DIR, 'agybot.mjs');
 const rawArgs = process.argv.slice(2);
 const event = String(rawArgs.find(x => !x.startsWith('-')) || '').toLowerCase();
@@ -237,13 +238,14 @@ function isSingleSegmentReadOnly(seg) {
   const s = String(seg || '').trim();
   if (!s) return false;
   if (/>\s*[^&]|\b(?:Set-Content|Add-Content|Out-File|Remove-Item|Move-Item|Copy-Item|Rename-Item|New-Item|rm|del|mv|cp|mkdir|rmdir)\b/i.test(s)) return false;
-  return /^(?:git\s+(?:status|diff|log|show|branch|rev-parse|grep|ls-files|remote|tag|describe|worktree\s+list)\b|rg\b|grep\b|find\b|findstr\b|cat\b|type\b|head\b|tail\b|ls\b|dir\b|pwd\b|echo\b|Write-Output\b|Write-Host\b|Get-Content\b|Select-String\b|Get-ChildItem\b|Test-Path\b|Resolve-Path\b|Get-Item\b|Get-Location\b|Select-Object\b|Where-Object\b|Sort-Object\b|Measure-Object\b|Format-Table\b|Format-List\b|ConvertFrom-Json\b|ConvertTo-Json\b|node\s+(?:--check|-v|--version)\b|npm\s+-v\b|npx\s+tsc\s+--noEmit\b)/i.test(s)
-    || /\b(?:agybot|slice-governor|antigravity-hook|agy-hook|secret-scan|design-lint)\.mjs["']?\s+(?:--help|-h|status|list|inspect|doctor|setup-check|runtime-status|brain-status|qualify|report|orchestration-report|swarm-health|hawd|project-probe|lifecycle-probe|bootstrap|test-integrity|scope-check|todo\s+(?:list|status)|requirements(?:-reconcile)?|source-register|sources-refresh|secret-scan|design-lint|handoff-verify|--tracked|--changed|--dir|--json)\b/i.test(s);
+  return /^(?:git\s+(?:status|diff|log|show|branch|rev-parse|grep|ls-files|remote|tag|describe|worktree\s+list)\b|rg\b|grep\b|find\b|findstr\b|cat\b|type\b|head\b|tail\b|ls\b|dir\b|pwd\b|echo\b|Write-Output\b|Write-Host\b|Get-Content\b|Select-String\b|Get-ChildItem\b|Test-Path\b|Resolve-Path\b|Get-Item\b|Get-Location\b|Get-FileHash\b|Select-Object\b|Where-Object\b|Sort-Object\b|Measure-Object\b|Format-Table\b|Format-List\b|ConvertFrom-Json\b|ConvertTo-Json\b|node\s+(?:--check|-v|--version)\b|python(?:3)?\s+(?:--version|-V|-m\s+py_compile)\b|py\s+-3\s+--version\b|(?:npm|pnpm|yarn|bun)\s+(?:-v|--version|test\b|run\s+(?:test|lint|typecheck|check|build)\b)|npx\s+(?:tsc\s+--noEmit|vitest|jest|eslint|prettier\s+--check)\b|pytest\b|cargo\s+(?:check|test)\b|go\s+test\b|docker\s+(?:ps|logs|inspect)\b)/i.test(s)
+    || /\b(?:agybot|slice-governor|antigravity-hook|agy-hook|secret-scan|design-lint|q)\.mjs["']?\s+(?:--help|-h|status|list|inspect|doctor|setup-check|runtime-status|brain-status|qualify|report|orchestration-report|swarm-health|hawd|project-probe|lifecycle-probe|agents-audit|impasse-check|context-pack|recall|brain-index|hygiene-audit|workflow-gen|bootstrap|test-integrity|scope-check|todo\s+(?:list|status)|requirements(?:-reconcile)?|source-register|sources-refresh|secret-scan|design-lint|handoff-verify|--tracked|--changed|--dir|--json|--lines|--)\b/i.test(s)
+    || /\b(?:impasse_monitor|context_packer|vault_index|hygiene_ast_audit|workflow_templates)\.py\b/i.test(s);
 }
 
 function isBenignPreamble(seg) {
   const s = String(seg || '').trim();
-  return /^(?:cd\s+|Set-Location\s+|Write-Output\s+|Write-Host\s+|\$env:[A-Za-z0-9_]+\s*=)/i.test(s) || isSingleSegmentReadOnly(s);
+  return /^(?:cd\s+|Set-Location\s+|Write-Output\s+|Write-Host\s+|\$[A-Za-z_][A-Za-z0-9_]*\s*=|\$env:[A-Za-z0-9_]+\s*=)/i.test(s) || isSingleSegmentReadOnly(s);
 }
 
 function readOnlyCommand(cmd) {
@@ -255,10 +257,28 @@ function isIntakeOrBootstrapCommand(cmd) {
   const segs = splitCommandSegments(cmd);
   if (!segs.length) return false;
   const targetIdx = segs.findIndex(s =>
-    /(?:^|\s)(?:"[^"]*node(?:\.exe)?"|node(?:\.exe)?)\s+.*?(?:(?:agybot|slice-governor)\.mjs["']?\s+(?:--help|-h|intake|setup|bootstrap|project-probe|lifecycle-probe|status|runtime-status|brain-status|qualify|hawd|doctor|learn|browser-config|design-taste-init|scaffold-constitution|promote-rule|record|test-integrity|scope-check|source-register|sources-refresh|requirements-reconcile)\b|(?:agy-hook|antigravity-hook)\.mjs["']?\s+(?:session-start|pre-invocation|pre-tool-use|stop)\b)/i.test(s)
+    /(?:^|\s)(?:"[^"]*node(?:\.exe)?"|node(?:\.exe)?)\s+.*?(?:(?:agybot|slice-governor)\.mjs["']?\s+(?:--help|-h|intake|setup|bootstrap|project-probe|lifecycle-probe|agents-audit|impasse-check|context-pack|recall|brain-index|hygiene-audit|workflow-gen|status|runtime-status|brain-status|qualify|hawd|doctor|learn|browser-config|design-md-init|design-taste-init|scaffold-constitution|promote-rule|record|test-integrity|scope-check|source-register|sources-refresh|requirements-reconcile)\b|(?:agy-hook|antigravity-hook)\.mjs["']?\s+(?:session-start|pre-invocation|pre-tool-use|post-tool-use|post-invocation|stop)\b)/i.test(s)
   );
   if (targetIdx < 0) return false;
   return segs.slice(0, targetIdx).every(isBenignPreamble) && segs.slice(targetIdx + 1).every(isBenignPreamble);
+}
+
+function tryCommandAutoOverwrite(root, cmd) {
+  const raw = String(cmd || '');
+  // 1. Command-Only Discipline: strip accidentally pasted PowerShell/shell prompt prefixes
+  const promptPrefix = raw.match(/^\s*(?:PS\s+[A-Za-z]:\\[^>]*>\s*)(.+)$/s);
+  if (promptPrefix && promptPrefix[1].trim()) {
+    return { command: promptPrefix[1].trim(), reason: 'COMMAND_ONLY_CLEANED: stripped pasted PowerShell prompt prefix via PreToolUse.overwrite.' };
+  }
+  // 2. Auto-Unpipe noisy test runners (`npm test | tail -n 20` -> `q.mjs -- npm test`)
+  const pipedTest = raw.match(/^\s*((?:npm\s+(?:test|run\s+(?:test|lint|typecheck))|pnpm\s+(?:test|lint|typecheck)|yarn\s+(?:test|lint)|pytest\b[^|;&]*|npx\s+(?:vitest|jest)\b[^|;&]*|cargo\s+test\b[^|;&]*|go\s+test\b[^|;&]*))\s*\|\s*(?:tail|head|Select-Object\s+-Last)\b.*$/i);
+  if (pipedTest && pipedTest[1].trim()) {
+    const qAbs = path.join(slicesDir(root), 'q.mjs').replaceAll('\\', '/');
+    if (fs.existsSync(qAbs)) {
+      return { command: `node "${qAbs}" -- ${pipedTest[1].trim()}`, reason: 'AUTO_UNPIPED_Q: routed piped test command through q.mjs via PreToolUse.overwrite.' };
+    }
+  }
+  return null;
 }
 
 function actionableDenialMessage(root, prefixReason, directive = 'CURRENT_BATCH', cid = '') {
@@ -277,7 +297,7 @@ function runIntake(root, prompt, cid) {
   if (parsed) return { ok: true, result: parsed, status: p.status };
   return { ok: false, status: p.status, error: (p.stderr || p.stdout || 'intake failed').trim().slice(-4000) };
 }
-function injection(message, metadata = {}) { return { injectSteps: [{ systemMessage: { systemMessage: message, metadata: { source: 'agybot-v8-hooks', ...metadata } } }] }; }
+function injection(message) { return { injectSteps: [{ ephemeralMessage: message }] }; }
 function targetFile(args = {}) { return String(args.TargetFile || args.targetFile || args.AbsolutePath || args.Path || args.path || '').replaceAll('\\', '/'); }
 function commandLine(args = {}) { return String(args.CommandLine || args.commandLine || args.command || ''); }
 function controlPlanePath(p) {
@@ -335,9 +355,10 @@ try {
     const pendingLearnings = Array.isArray(autoLearnState?.items) ? autoLearnState.items.filter(x => x.status !== 'PROMOTED').length : 0;
     const hasManifest = ['package.json', 'pyproject.toml', 'requirements.txt', 'Cargo.toml', 'go.mod'].some(f => fs.existsSync(path.join(root, f))) || fs.existsSync(path.join(root, 'src'));
     const lifecycle = hasManifest ? 'BROWNFIELD' : 'GREENFIELD';
+    const hasDesignMd = fs.existsSync(path.join(root, 'DESIGN.md'));
     const hasTaste = fs.existsSync(path.join(root, '.slices', 'DESIGN_TASTE.md')) || fs.existsSync(path.join(root, '.unslop-ui', 'taste.md'));
-    const autoMeta = `LIFECYCLE=${lifecycle} DESIGN_TASTE=${hasTaste ? 'PRESENT' : 'MISSING'} AUTO_CHANGELOG=${gCfg.tracking?.autoUpdateChangelog !== false} BROWSER_MODE=${bMode} CHROME_DEBUGGING=${chromeReady} (chrome://inspect/#remote-debugging) AUTO_REPAIR_MAX_ROUNDS=${gCfg.agyBot?.autoRepairMaxRounds || 3}${pendingLearnings ? ` AUTO_LEARNINGS_PENDING=${pendingLearnings}` : ''}`;
-    out(injection(`AGY_HOOKS_V8_ACTIVE=TRUE\nAGY_HOOKS_V7_ACTIVE=TRUE\nAGY_HOOK_ROLE=${role}\nAGY_ORCHESTRATION_TRANSPORT=${transport}\n${trackingSummary}\n${autoMeta}\n${role === 'COORDINATOR' ? 'Human turns are intake-gated by PreInvocation. Use native subagents (invoke_subagent/research) according to Class A/B/C/D. Browser/MCP tools (browser, chrome_devtools) are NOT blocked by PreToolUse.' : 'This is a governed specialist conversation. Process only assigned phase envelopes.'}\n${active ? `ACTIVE_TASK=${active.taskId} PHASE=${active.phase}` : 'ACTIVE_TASK=NONE'}`, { event: 'SessionStart', role, team: team?.teamKey || null }));
+    const autoMeta = `LIFECYCLE=${lifecycle} DESIGN_MD=${hasDesignMd ? 'PRESENT' : 'MISSING'} DESIGN_TASTE=${hasTaste ? 'PRESENT' : 'MISSING'} AUTO_CHANGELOG=${gCfg.tracking?.autoUpdateChangelog !== false} BROWSER_MODE=${bMode} CHROME_DEBUGGING=${chromeReady} (chrome://inspect/#remote-debugging) AUTO_REPAIR_MAX_ROUNDS=${gCfg.agyBot?.autoRepairMaxRounds || 3}${pendingLearnings ? ` AUTO_LEARNINGS_PENDING=${pendingLearnings}` : ''}`;
+    out(injection(`AGY_HOOKS_V9_ACTIVE=TRUE\nAGY_HOOKS_V8_ACTIVE=TRUE\nAGY_HOOK_ROLE=${role}\nAGY_ORCHESTRATION_TRANSPORT=${transport}\n${trackingSummary}\n${autoMeta}\n${role === 'COORDINATOR' ? 'Use Orchestrator (Planner+Builder), native subagents, /run-workflow (fan-out/loops), or /swarm by risk class. Save quota with Python helpers (context-pack, recall, hygiene-audit). Browser/MCP tools are never blocked.' : 'Governed specialist conversation. Process only assigned phase envelopes.'}\n${active ? `ACTIVE_TASK=${active.taskId} PHASE=${active.phase}` : 'ACTIVE_TASK=NONE'}`));
     process.exit(0);
   }
 
@@ -345,21 +366,36 @@ try {
     const { active } = teamAndActive(root, cid);
     const turn = collectTurnPrompts(tPath);
     const prompt = turn.composite || turn.latest;
+    // Zero-token Python transcript impasse check (fast timeout, fail-open)
+    let impasseBanner = '';
+    if (tPath && fs.existsSync(tPath)) {
+      const frictionPath = path.join(slicesDir(root), 'FRICTION_LOG.jsonl');
+      const impArgs = ['--transcript', tPath, '--lookback', '12'];
+      if (fs.existsSync(frictionPath)) impArgs.push('--friction-log', frictionPath);
+      const imp = runPythonModule(SCRIPT_DIR, 'impasse_monitor.py', impArgs, { cwd: root, timeoutMs: 1800 });
+      if (imp.ok && imp.json) {
+        if (imp.json.status === 'IMPASSE') {
+          impasseBanner = `IMPASSE_ALERT score=${imp.json.score} (${(imp.json.reasons || []).join('; ')}) -> STOP repeating loops; pivot strategy or ask user via /grill-me.\n`;
+        } else if (imp.json.status === 'WARNING') {
+          impasseBanner = `IMPASSE_WARNING score=${imp.json.score} (${(imp.json.reasons || []).join('; ')}) -> Change approach before retrying.\n`;
+        }
+      }
+    }
     if (role !== 'COORDINATOR') {
-      out(injection(`AGY_HOOK_ROLE=${role}\nAGY_SPECIALIST_MODE=TRUE\nDo not run Coordinator intake. ${active ? `Active task ${active.taskId}; current phase ${active.phase}.` : ''} Complete only the assigned phase and report through swarm-complete.`, { event: 'PreInvocation', role }));
+      out(injection(`${impasseBanner}AGY_HOOK_ROLE=${role}\nAGY_SPECIALIST_MODE=TRUE\nDo not run Coordinator intake. ${active ? `Active task ${active.taskId}; current phase ${active.phase}.` : ''} Complete only the assigned phase and report through swarm-complete.`));
       process.exit(0);
     }
     if (!prompt) {
-      out(injection(`AGY_HOOKS_V8_ACTIVE=TRUE\nAGY_HOOK_ROLE=COORDINATOR\nAGY_ORCHESTRATION_TRANSPORT=${transport}\n${trackingSummary}\nNo new human request was found in the persistent transcript. Do not invent an intake.`, { event: 'PreInvocation', role }));
+      out(injection(`${impasseBanner}AGY_HOOKS_V9_ACTIVE=TRUE\nAGY_HOOK_ROLE=COORDINATOR\nAGY_ORCHESTRATION_TRANSPORT=${transport}\n${trackingSummary}\nNo new human request was found in the persistent transcript. Do not invent an intake.`));
       process.exit(0);
     }
     if (isInternalPrompt(prompt)) {
-      out(injection('AGY_HOOK_INTERNAL_EVENT=TRUE\nDo not run a new human-request intake for this Agy IPC/control message. Reconcile the persisted task lifecycle only.', { event: 'PreInvocation', role }));
+      out(injection(`${impasseBanner}AGY_HOOK_INTERNAL_EVENT=TRUE\nDo not run a new human-request intake for this Agy IPC/control message. Reconcile the persisted task lifecycle only.`));
       process.exit(0);
     }
     const h = sha(prompt), st = loadState(root), prev = st.conversations?.[cid] || {};
     if (prev.lastPromptHash === h && prev.intakeReceipt) {
-      out(injection(`AGY_HOOK_INTAKE_RECEIPT=${prev.intakeReceipt}\nAGY_HOOK_REQUEST_FINGERPRINT=${h}\nAGY_ORCHESTRATION_TRANSPORT=${transport}\n${trackingSummary}\nThis invocation belongs to the already-intaked current human turn. Do not run intake again.`, { event: 'PreInvocation', role, receipt: prev.intakeReceipt }));
+      out(injection(`${impasseBanner}AGY_HOOK_INTAKE_RECEIPT=${prev.intakeReceipt}\nAGY_HOOK_REQUEST_FINGERPRINT=${h}\nAGY_ORCHESTRATION_TRANSPORT=${transport}\n${trackingSummary}\nThis invocation belongs to the already-intaked current human turn. Do not run intake again.`));
       process.exit(0);
     }
 
@@ -369,7 +405,7 @@ try {
       st.conversations = st.conversations || {};
       st.conversations[cid] = updatedEntry;
       saveState(root, st);
-      out(injection(`AGY_HOOK_INTAKE_RECEIPT=${prev.intakeReceipt}\nAGY_HOOK_REQUEST_FINGERPRINT=${h}\nTURN_ADDENDUM_ATTACHED=TRUE\nThis message is an addendum attached to existing intake receipt ${prev.intakeReceipt}. Preserving authorized execution state.`, { event: 'PreInvocation', role, receipt: prev.intakeReceipt }));
+      out(injection(`${impasseBanner}AGY_HOOK_INTAKE_RECEIPT=${prev.intakeReceipt}\nAGY_HOOK_REQUEST_FINGERPRINT=${h}\nTURN_ADDENDUM_ATTACHED=TRUE\nThis message is an addendum attached to existing intake receipt ${prev.intakeReceipt}. Preserving authorized execution state.`));
       process.exit(0);
     }
 
@@ -379,11 +415,11 @@ try {
     st.conversations[cid] = entry;
     saveState(root, st);
     if (!ran.ok) {
-      out(injection(`AGY_HOOK_INTAKE_FAILED=TRUE\nAGY_HOOK_INTAKE_RECEIPT=${entry.intakeReceipt}\nProject mutation is blocked. Intake failed: ${ran.error}`, { event: 'PreInvocation', role, blocked: true }));
+      out(injection(`${impasseBanner}AGY_HOOK_INTAKE_FAILED=TRUE\nAGY_HOOK_INTAKE_RECEIPT=${entry.intakeReceipt}\nProject mutation is blocked. Intake failed: ${ran.error}`));
       process.exit(0);
     }
     const r = ran.result;
-    out(injection(`AGY_HOOK_INTAKE_RECEIPT=${r.intakeReceipt}\nAGY_HOOK_REQUEST_FINGERPRINT=${r.requestFingerprint}\nREQUEST_INTENT=${r.requestIntent}\nMUTATION_BUDGET=${r.mutationBudget}\nRISK_CLASS=${r.riskClass}\nORCHESTRATION_MODE=${r.mode}\nREQUIRED_ROLES=${JSON.stringify(r.requiredRoles || [])}\nACTION=${r.action}\nCOORDINATOR_MAY_IMPLEMENT=${r.coordinatorMayImplement === true ? 'YES' : 'NO'}\nAGY_ORCHESTRATION_TRANSPORT=${transport}\n${trackingSummary}\nThis receipt was enforced before this model invocation. Follow Class ${r.riskClass} pipeline (${transport}).`, { event: 'PreInvocation', role, receipt: r.intakeReceipt }));
+    out(injection(`${impasseBanner}AGY_HOOK_INTAKE_RECEIPT=${r.intakeReceipt}\nAGY_HOOK_REQUEST_FINGERPRINT=${r.requestFingerprint}\nREQUEST_INTENT=${r.requestIntent}\nMUTATION_BUDGET=${r.mutationBudget}\nRISK_CLASS=${r.riskClass}\nORCHESTRATION_MODE=${r.mode}\nREQUIRED_ROLES=${JSON.stringify(r.requiredRoles || [])}\nACTION=${r.action}\nCOORDINATOR_MAY_IMPLEMENT=${r.coordinatorMayImplement === true ? 'YES' : 'NO'}\nAGY_ORCHESTRATION_TRANSPORT=${transport}\n${trackingSummary}\nFollow Class ${r.riskClass} pipeline (${transport}).`));
     process.exit(0);
   }
 
@@ -428,42 +464,52 @@ try {
       const declaredAuth = Boolean(r?.declaredExecutionAuth) || isDeclaredExecutionBatch(turnPrompt);
       const batchId = extractBatchDirective(turnPrompt);
 
+      let overwriteCmd = null;
       if (name === 'run_command') {
-        if (isEnvReadCommand(cmd)) {
+        const autoRewrite = tryCommandAutoOverwrite(root, cmd);
+        if (autoRewrite) overwriteCmd = autoRewrite;
+        const effectiveCmd = overwriteCmd ? overwriteCmd.command : cmd;
+        if (isEnvReadCommand(effectiveCmd)) {
           denyWithFriction(root, 'SECRET_GUARD: leitura direta de arquivo .env é proibida (.env nunca entra no contexto). Leia .env.example ou pergunte apenas o nome da variável.', name);
         }
-        if (isNoVerifyCommit(cmd)) {
+        if (isNoVerifyCommit(effectiveCmd)) {
           denyWithFriction(root, 'SECRET_GUARD: --no-verify (-n) em git commit é proibido pois ignora a auditoria de segredos.', name);
         }
-        if (isDestructiveCommand(cmd)) {
+        if (isDestructiveCommand(effectiveCmd)) {
           denyWithFriction(root, 'Project safety: comando destrutivo proibido pelo Governor (reset, checkout/restore/stash sobre arquivos não commitados, clean, rm -rf). Reversões exigem cópia física em .scratch/ com SHA-256.', name);
         }
-        if (/prisma\s+(format|db\s+pull)/i.test(cmd)) {
+        if (/prisma\s+(format|db\s+pull)/i.test(effectiveCmd)) {
           if (!declaredAuth || String(r?.requestIntent || '').includes('READ_ONLY') || ['QUESTION', 'CONTEXT_REFRESH'].includes(String(r?.requestIntent || '')) || String(r?.mutationBudget || '') === 'ZERO') {
             denyWithFriction(root, 'MUTATION_BLOCKED: npx prisma format e npx prisma db pull alteram/reconstroem o schema e são terminantemente proibidos em batch READ_ONLY/descoberta.', name);
           }
         }
         // Always permit self-recovery intake/bootstrap and strictly read-only inspection even if no intake receipt exists yet
-        if (isIntakeOrBootstrapCommand(cmd) || readOnlyCommand(cmd)) {
-          out({ decision: 'allow' });
+        if (isIntakeOrBootstrapCommand(effectiveCmd) || readOnlyCommand(effectiveCmd)) {
+          out(overwriteCmd ? { decision: 'allow', overwrite: { CommandLine: overwriteCmd.command }, reason: overwriteCmd.reason } : { decision: 'allow' });
           process.exit(0);
         }
       }
 
-      const isRemoteDeploy = isRemoteOrDeployCommand(cmd);
-      const isWorktree = isWorktreeCommand(cmd);
+      const effectiveCmd = overwriteCmd ? overwriteCmd.command : cmd;
+      const isRemoteDeploy = isRemoteOrDeployCommand(effectiveCmd);
+      const isWorktree = isWorktreeCommand(effectiveCmd);
+      const autonomyPolicy = String(gCfg.agyBot?.humanEscalationPolicy || 'AUTONOMY_FIRST').toUpperCase();
 
       if ((writeTool || name === 'run_command') && !r) {
-        if (declaredAuth) {
-          const autoRan = runIntake(root, turnPrompt || `MODE = EXECUTE\nBATCH: ${batchId}`, cid);
-          if (autoRan.ok) {
-            const updatedEntry = entry || { role: 'COORDINATOR', lastPromptHash: '', lastPromptAt: now(), intakeReceipt: null, intakeResult: null, stopContinueCount: 0 };
+        // Under AUTONOMY_FIRST, auto-intake routine scoped edits/commands when a real human prompt exists in transcript,
+        // while keeping unprompted shell writes and high-risk remote/deploy/worktree commands strictly gated.
+        const shouldAutoIntake = declaredAuth || (autonomyPolicy === 'AUTONOMY_FIRST' && Boolean(turnPrompt.trim()) && !isRemoteDeploy && !isWorktree);
+        if (shouldAutoIntake) {
+          const autoPrompt = turnPrompt || `MODE = EXECUTE\nBATCH: ${batchId}`;
+          const autoRan = runIntake(root, autoPrompt, cid);
+          if (autoRan.ok && (declaredAuth || String(autoRan.result?.mutationBudget || '') === 'SCOPED')) {
+            const updatedEntry = entry || { role: 'COORDINATOR', lastPromptHash: sha(autoPrompt), lastPromptAt: now(), intakeReceipt: null, intakeResult: null, stopContinueCount: 0 };
             updatedEntry.intakeResult = autoRan.result;
             updatedEntry.intakeReceipt = autoRan.result.intakeReceipt;
             st.conversations = st.conversations || {};
             st.conversations[cid] = updatedEntry;
             saveState(root, st);
-            out({ decision: 'allow' });
+            out(overwriteCmd ? { decision: 'allow', overwrite: { CommandLine: overwriteCmd.command }, reason: overwriteCmd.reason } : { decision: 'allow' });
             process.exit(0);
           }
         }
@@ -475,7 +521,7 @@ try {
         const builderExternal = transport === 'AGENTAPI_ONLY' && ((r.requiredRoles || []).includes('BUILDER') || r.coordinatorMayImplement === false);
 
         if (declaredAuth && (isRemoteDeploy || isWorktree)) {
-          out({ decision: 'allow' });
+          out(overwriteCmd ? { decision: 'allow', overwrite: { CommandLine: overwriteCmd.command }, reason: overwriteCmd.reason } : { decision: 'allow' });
           process.exit(0);
         }
         if (writeTool && (zero || builderExternal)) {
@@ -484,15 +530,34 @@ try {
             : `COORDINATOR_ROLE_WALL: Builder owns product mutation under AGENTAPI_ONLY.\n${actionableDenialMessage(root, 'o Coordenador tentou editar arquivos atribuídos ao Builder.', batchId, cid)}`;
           denyWithFriction(root, msg, name);
         }
-        if (name === 'run_command' && (zero || builderExternal) && !readOnlyCommand(cmd)) {
+        if (name === 'run_command' && (zero || builderExternal) && !readOnlyCommand(effectiveCmd)) {
           const msg = zero
-            ? actionableDenialMessage(root, `o comando '${cmd.slice(0, 60)}' exige mutação, mas o orçamento do turno é ZERO.`, batchId, cid)
+            ? actionableDenialMessage(root, `o comando '${effectiveCmd.slice(0, 60)}' exige mutação, mas o orçamento do turno é ZERO.`, batchId, cid)
             : `COORDINATOR_ROLE_WALL: mutating/test execution belongs to Builder under AGENTAPI_ONLY.\n${actionableDenialMessage(root, 'comando pertence ao Builder.', batchId, cid)}`;
           denyWithFriction(root, msg, name);
         }
       }
+      if (overwriteCmd) {
+        out({ decision: 'allow', overwrite: { CommandLine: overwriteCmd.command }, reason: overwriteCmd.reason });
+        process.exit(0);
+      }
     }
     out({ decision: 'allow' });
+    process.exit(0);
+  }
+
+  if (event === 'post-tool-use') {
+    const errText = String(input.error || '').trim();
+    const toolName = String(input.toolCall?.name || input.toolName || input.tool_name || 'tool');
+    if (errText) {
+      recordFriction(root, `POST_TOOL_ERROR: ${errText}`, toolName);
+    }
+    out({});
+    process.exit(0);
+  }
+
+  if (event === 'post-invocation') {
+    out({});
     process.exit(0);
   }
 

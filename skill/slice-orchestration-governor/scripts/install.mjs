@@ -8,7 +8,7 @@ import { stdin as input, stdout as output } from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
-const VERSION = '8.3.0';
+const VERSION = '9.0.0';
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const PKG = path.dirname(SCRIPT_DIR);
 const rl = readline.createInterface({ input, output });
@@ -70,7 +70,7 @@ function isVolatileRuntimePath(p) {
 }
 
 function runReleaseSelfTest(root, label) {
-  const test = path.join(root, 'scripts', 'self-test-v8.3.0.mjs');
+  const test = path.join(root, 'scripts', 'self-test-v9.0.0.mjs');
   const r = spawnSync(process.execPath, [test], { cwd: root, encoding: 'utf8', windowsHide: true, timeout: 240000, env: { ...process.env, AGY_SELFTEST_SKIP_INSTALLER: '1', AGY_GOVERNOR_GLOBAL_PATH: root } });
   if (r.status !== 0) { console.error(r.stdout || ''); console.error(r.stderr || ''); throw new Error(`${label} self-test failed`); }
   return r;
@@ -186,15 +186,16 @@ function managedBootstrapBlock(project) {
     '',
     '- Canonical global skill: `~/.gemini/config/skills/slice-orchestration-governor` (Zero-Shadow: no `.agents/skills/slice-orchestration-governor/` copy exists in the repo).',
     '- `GLOBAL_RUNTIME_PATH_MUST_EXIST = TRUE` (binding nunca aponta para Temp/zip-verify).',
-    `- Primary enforcement: \`.agents/hooks.json\` managed key \`agybot-v8\` invoking absolute hook path \`node "${hookAbs}" <phase>\`.`,
+    `- Primary enforcement: \`.agents/hooks.json\` managed key \`agybot-v9\` invoking absolute hook path \`node "${hookAbs}" <phase>\` (\`SessionStart\`, \`PreInvocation\` + \`ephemeralMessage\`, \`PreToolUse\` + \`overwrite\`, \`PostToolUse\`, \`PostInvocation\`, \`Stop\`).`,
     '- Hook CWD invariant: Antigravity hook commands resolvem relativo a `.agents/`; NEVER put relative `.slices/agy-hook.mjs` paths inside `.agents/hooks.json` (`install.mjs --bind-project` writes the absolute path for this machine).',
-    '- Project memory/config (`.slices/SLICE_GOVERNOR.json`, `.agy-vault/`, `.slices/DESIGN_TASTE.md`, tracking docs) stay project-local and survive every global upgrade without re-onboarding.',
+    '- Project memory/config (`.slices/SLICE_GOVERNOR.json`, `.agy-vault/`, `DESIGN.md`, `.slices/DESIGN_TASTE.md`, tracking docs) stay project-local and survive every global upgrade without re-onboarding.',
     '',
-    '### CLASS A/B/C/D ORCHESTRATION & TOTAL AUTONOMY',
+    '### CLASS A/B/C/D ORCHESTRATION, PYTHON QUOTA ENGINE & TOTAL AUTONOMY',
     '',
-    '- Under `NATIVE_SUBAGENTS` (default), use `invoke_subagent` / `research` by risk class: Class A (surgical + 1-pass reviewer), Class B (Spec -> Worker/Simplifier -> Diff QA -> Review R2), Class C/D (Research C4 trace -> Spec -> Worker -> Diff QA -> Review R2 -> Security).',
-    '- Total Autonomy (`AUTONOMY_FIRST`): auto-update TODO + CHANGELOG + MASTER audit log (`handoff-verify` / `record`), auto-capture learnings (`FRICTION_LOG` / `q` loops), run closed self-repair loops (max 3 rounds before `/grill-me`), and verify Layer-2 integrity (`test-integrity`).',
-    '- Lifecycle Playbooks & Design Hygiene: inspect `GREENFIELD` vs `BROWNFIELD` (`lifecycle-probe`), maintain Product Constitution above this block (`scaffold-constitution` / `promote-rule`), keep `.slices/DESIGN_TASTE.md` updated (`design-taste-init`), and enforce anti-pill rules (`design-lint` U1/U9/U26).',
+    '- Routing: Dual-Model Orchestrator (Planner + Builder) for focused Class A/B; `/run-workflow` (Python Dynamic Workflows, `workflow-gen`) for repeated fan-out/test-fix loops; `/swarm` for disjoint parallel modules (`scope-check`); `/teamwork` or `/goal` for multi-hour migrations.',
+    '- Python Stdlib Quota Engine (`0` pip deps): run `context-pack` before SPEC/Review, `recall` (SQLite FTS5) instead of broad file sweeps, `hygiene-audit --changed` before handoff, and automatic `impasse_monitor.py` via `PreInvocation`.',
+    '- Total Autonomy (`AUTONOMY_FIRST`): auto-update TODO + CHANGELOG + MASTER audit log (`handoff-verify` / `record`), auto-capture tool errors (`PostToolUse` -> `FRICTION_LOG`) & learnings (`/learn` + `promote-rule`), closed 3-round self-repair, and Layer-2 `test-integrity`.',
+    '- Lifecycle & Design Hygiene: keep root `AGENTS.md` compact (<150 lines, `agents-audit`), scaffold 9-section `DESIGN.md` (`design-md-init`) + `.slices/DESIGN_TASTE.md` (`design-taste-init`), and enforce anti-pill/anti-slop checks (`U1/U9/U26/D1–D6`).',
     '- Live Browser Testing (`chrome_devtools` MCP): uses Chrome external remote debugging (`chrome://inspect/#remote-debugging`) or Playwright headless fallback; if live Chrome debugging is inactive during a UI check, guide the human in 1 `/grill-me` step and persist via `agybot browser-config`.',
     '- If `AGY_HOOK_INTAKE_RECEIPT` is already injected for this human turn, do not re-run `intake`. If blocked by `BLOQUEADO_POR_INTAKE`, execute only the hinted `intake --directive` command (never inspect hook source code).',
     '',
@@ -235,6 +236,8 @@ function managedHooksDefinition(project) {
     SessionStart: [{ type: 'command', command: runner('session-start'), timeout: 15 }],
     PreInvocation: [{ type: 'command', command: runner('pre-invocation'), timeout: 120 }],
     PreToolUse: [{ matcher: 'write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content|run_command|invoke_subagent|define_subagent|send_message|manage_subagents', hooks: [{ type: 'command', command: runner('pre-tool-use'), timeout: 15 }] }],
+    PostToolUse: [{ matcher: 'run_command|write_file|edit_file', hooks: [{ type: 'command', command: runner('post-tool-use'), timeout: 10 }] }],
+    PostInvocation: [{ type: 'command', command: runner('post-invocation'), timeout: 10 }],
     Stop: [{ type: 'command', command: runner('stop'), timeout: 15 }]
   };
 }
@@ -249,12 +252,13 @@ function ensureAntigravityHooks(project) {
   }
   const rest = { ...prior };
   delete rest['agybot-v7'];
-  const next = { ...rest, 'agybot-v8': managedHooksDefinition(root) }, nextText = JSON.stringify(next, null, 2) + '\n';
+  delete rest['agybot-v8'];
+  const next = { ...rest, 'agybot-v9': managedHooksDefinition(root) }, nextText = JSON.stringify(next, null, 2) + '\n';
   if (nextText !== priorText) {
-    if (priorText) { const bdir = path.join(root, '.agy-backups', 'rules'); fs.mkdirSync(bdir, { recursive: true }); fs.writeFileSync(path.join(bdir, `hooks.json.before-agybot-v8-${timestamp()}.bak`), priorText, 'utf8'); }
+    if (priorText) { const bdir = path.join(root, '.agy-backups', 'rules'); fs.mkdirSync(bdir, { recursive: true }); fs.writeFileSync(path.join(bdir, `hooks.json.before-agybot-v9-${timestamp()}.bak`), priorText, 'utf8'); }
     fs.writeFileSync(hooksPath, nextText, 'utf8');
   }
-  return { path: hooksPath, changed: nextText !== priorText, preservedKeys: Object.keys(rest).filter(k => k !== 'agybot-v8'), managedKey: 'agybot-v8', version: VERSION };
+  return { path: hooksPath, changed: nextText !== priorText, preservedKeys: Object.keys(rest).filter(k => k !== 'agybot-v9'), managedKey: 'agybot-v9', version: VERSION };
 }
 
 function ensureGitInfoExclude(root) {
@@ -358,7 +362,7 @@ function bindProject(project, globalRoot, { allowVolatileRuntime = false, enable
     const existingCfg = readJson(cfgPath, null);
     if (existingCfg && typeof existingCfg === 'object') {
       existingCfg.governorVersion = VERSION;
-      existingCfg.schemaVersion = Math.max(Number(existingCfg.schemaVersion || 0), 12);
+      existingCfg.schemaVersion = Math.max(Number(existingCfg.schemaVersion || 0), 13);
       existingCfg.agyBot = existingCfg.agyBot || {};
       existingCfg.agyBot.orchestrationTransport = existingCfg.agyBot.orchestrationTransport || 'NATIVE_SUBAGENTS';
       if (existingCfg.agyBot.autoLearn === undefined) existingCfg.agyBot.autoLearn = (existingCfg.agyBot.humanEscalationPolicy || 'AUTONOMY_FIRST') !== 'OWNER_GUIDED';
@@ -408,7 +412,7 @@ function probe(target, project) {
   try { return JSON.parse(r.stdout); } catch { return null; }
 }
 function explainCommands() {
-  say(`\nATALHOS ÚTEIS v${VERSION} (mesmo em Autonomia Total):\n• /agybot status         — estado, lifecycle (greenfield/brownfield), browser e runtime\n• /agybot hawd           — resumo verificado + pendências humanas\n• /agybot todo           — lista/atualiza o TODO ledger automático\n• /agybot record         — registra entrega/fix/deploy fora de slice formal no TODO + CHANGELOG\n• /agybot promote-rule   — salva regra durável em AGENTS.md, DESIGN_TASTE.md ou Vault\n• /agybot doctor         — autodiagnóstico (Git, hooks, browser chrome://inspect/#remote-debugging)\n• /agybot browser-config — ajusta modo Chrome Debugging vs Playwright\n• /agybot learn          — aprendizados automáticos capturados\n• /agybot setup          — altera preferências deste projeto\n• /agybot pause / resume — pausa ou retoma orquestração automática`, `\nUSEFUL SHORTCUTS v${VERSION} (even in Full Autonomy):\n• /agybot status         — state, lifecycle (greenfield/brownfield), browser & runtime\n• /agybot hawd           — What Was Done & pending decisions\n• /agybot todo           — view/update configured TODO ledger\n• /agybot record         — log ad-hoc fix/feature/deploy into TODO + CHANGELOG + audit log\n• /agybot promote-rule   — save durable rule into AGENTS.md, DESIGN_TASTE.md, or Vault\n• /agybot doctor         — full health check (Git, hooks, Chrome remote debugging)\n• /agybot browser-config — configure Chrome Debugging vs Playwright\n• /agybot learn          — view/promote auto-captured learnings\n• /agybot setup          — change project preferences\n• /agybot pause / resume — pause/resume automatic orchestration`);
+  say(`\nATALHOS ÚTEIS v${VERSION} (mesmo em Autonomia Total):\n• /agybot status         — estado, lifecycle (greenfield/brownfield), browser e runtime\n• /agybot hawd           — resumo verificado + pendências humanas\n• /agybot record         — registra entrega/fix/deploy fora de slice no TODO + CHANGELOG\n• /agybot promote-rule   — salva regra durável em AGENTS.md, DESIGN.md, DESIGN_TASTE.md ou Vault\n• /agybot design-md-init — cria DESIGN.md (9 seções) absorvendo tokens do projeto\n• /agybot hygiene-audit  — auditoria estática Python (Design + Segurança + Perf + Clean Code)\n• /agybot recall         — busca instantânea SQLite FTS5 na memória/docs (economia de tokens)\n• /agybot doctor         — autodiagnóstico (Git, Node, Python, hooks, browser)\n• /agybot learn / /learn — promove aprendizados automáticos\n• /agybot setup          — altera preferências deste projeto`, `\nUSEFUL SHORTCUTS v${VERSION} (even in Full Autonomy):\n• /agybot status         — state, lifecycle (greenfield/brownfield), browser & runtime\n• /agybot hawd           — What Was Done & pending decisions\n• /agybot record         — log ad-hoc fix/feature/deploy into TODO + CHANGELOG + audit log\n• /agybot promote-rule   — save durable rule into AGENTS.md, DESIGN.md, DESIGN_TASTE.md, or Vault\n• /agybot design-md-init — create 9-section DESIGN.md absorbing project tokens\n• /agybot hygiene-audit  — zero-token Python audit (Design + Security + Perf + Clean Code)\n• /agybot recall         — instant SQLite FTS5 memory/docs recall (quota saver)\n• /agybot doctor         — full health check (Git, Node, Python, hooks, Chrome remote debugging)\n• /agybot learn / /learn — promote auto-captured learnings\n• /agybot setup          — change project preferences`);
 }
 
 function onboarding(globalRoot, project, { forceReconfigure = false } = {}) {

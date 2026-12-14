@@ -1,3 +1,21 @@
+# v9.0.0 — Python 3 Stdlib Quota Engine, Antigravity v9 Hooks, Compact `AGENTS.md` & 9-Section `DESIGN.md`
+
+### Zero-Dependency Python 3 Stdlib Engine (`scripts/py/`)
+- **`impasse_monitor.py` (`agybot impasse-check` + automatic `PreInvocation`):** Analyzes `transcript.jsonl` and `FRICTION_LOG.jsonl` with zero LLM tokens to catch apology/retry loops, repeated same-file read thrashing, and consecutive tool failure streaks (`score 0–100`, `scorePenalty -10/-25`, auto-pivot at `>= 55`, `/grill-me` escalation at `>= 80`).
+- **`context_packer.py` (`agybot context-pack`):** Token-budgeted AST outlines + compact `git diff -U3` + Red-Team checklists (`spec|security|performance|logic`) so subagents avoid expensive full-file read loops.
+- **`vault_index.py` (`agybot brain-index` / `agybot recall`):** Incremental SQLite + FTS5 local index (`.slices/brain.db`) returning exact `file:line` snippets across `AGENTS.md`, `DESIGN.md`, `docs/`, `.slices/`, and `.agy-vault/`.
+- **`hygiene_ast_audit.py` (`agybot hygiene-audit`):** Unified zero-token static auditor covering Anti-Pill/Anti-Slop (`U1`–`U26`, `D1_HSCREEN`, `D2_EMOJI_UI`, `D3_SCROLL_LISTENER`, `D4_FAKE_PLACEHOLDER`, `D5_META_LABEL`, `D6_NESTED_CARD`), Security (`S1_PII_LOG`, `S2_SQL_CONCAT`, `S3_DANGEROUS_HTML`, `S4_UNSAFE_TLS_OR_DEBUG`), Class C Perf/SQL (`P1_N_PLUS_ONE`, `P2_SELECT_STAR`, `P3_UNSAFE_MIGRATION`), and Clean Code (`C1_LONG_FUNCTION`, `C2_HIGH_ARITY`).
+- **`workflow_templates.py` (`agybot workflow-gen`):** Emits quota-efficient Antigravity `/run-workflow` Python scripts (`fanout-review`, `test-fix-loop`, `migration-audit`).
+
+### Antigravity v9 Hooks (`agybot-v9`) & False-Positive Block Elimination
+- **Zero false-positive lockouts under `AUTONOMY_FIRST`:** `PreToolUse` auto-intakes routine scoped work when no prior `PreInvocation` receipt exists, while keeping high-risk `deploy`/`remote`/`worktree`, `READ_ONLY`, `.env*`, `--no-verify`, and destructive commands strictly guarded; expanded safe read-only/test command recognition.
+- **Native `ephemeralMessage`, `PreToolUse.overwrite`, `PostToolUse`, `PostInvocation`:** `PreInvocation` emits transient `ephemeralMessage` steps; `PreToolUse.overwrite` strips pasted `PS C:\>` prompt prefixes and transparently routes piped test commands through `q.mjs`; `PostToolUse` records tool execution failures automatically into `FRICTION_LOG.jsonl`.
+
+### `AGENTS.md` Economy, 9-Section `DESIGN.md` & Modern Orchestration
+- **`scaffold-constitution` + `agents-audit`:** Compact `<150`-line `AGENTS.md` with auto-detected exact commands (`pnpm`/`yarn`/`bun`/`npm`/`pytest`/`cargo`/`go`), Progressive Disclosure index, Definition of Done, monorepo `--subdir`, and token-bloat auditing (`> 250` lines).
+- **`design-md-init` + `promote-rule --target design`:** Generates a project-owned 9-section `DESIGN.md` absorbing existing repo CSS/Tailwind tokens and synced with `.slices/DESIGN_TASTE.md`.
+- **`references/v9-orchestration-and-workflows.md`:** Modern Antigravity routing across Dual-Model Orchestrator (Planner + Builder), `/run-workflow`, `/swarm`, `/teamwork`, `/goal`, `/btw`, `/browser`, `/learn`, and `/automation`, plus root-cause debugging and 3-layer architectural truth.
+
 # v8.3.0 — Real Automatic Tracking, Greenfield/Brownfield Playbooks, Anti-Pill Gate & White-Label Hygiene
 
 ### Fixes & Reliability

@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-bind_project.py — Dev Team Installation v3.0.0
-Provisionador universal de equipe de 7 especialistas sobre Slice Orchestration Governor v8.3.0.
+bind_project.py — Dev Team Installation v4.0.0
+Provisionador universal de equipe de 7 especialistas sobre Slice Orchestration Governor v9.0.0.
 Suporta OpenMausBot, OpenBot, Paperclip, Grok Bot / OpenClaw e runtimes genéricos.
 """
 
+from pathlib import Path
+import tempfile
 import argparse
 import hashlib
 import json
@@ -164,6 +166,7 @@ def run_node(args, cwd):
     res = subprocess.run(
         [node] + args,
         cwd=cwd,
+        env={**os.environ, "PYTHONUTF8":"1", "PYTHONIOENCODING":"utf-8"},
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -172,28 +175,23 @@ def run_node(args, cwd):
     return res, None
 
 
-def verify_checksums(target_dir, sums_file):
-    if not os.path.exists(sums_file) or not os.path.exists(target_dir):
+def verified(root, manifest):
+    raw = manifest.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != "ab9f127d7995187f1ba2100a6dc0b7becf19f83f251e4d197c14f57e868d688b" or not (root / manifest.name).is_file():
         return False
-    try:
-        for line in read_text(sums_file).splitlines():
-            line = line.strip()
-            if not line:
-                continue
-            parts = line.split(None, 1)
-            if len(parts) != 2:
-                continue
-            expected, rel = parts[0], parts[1].lstrip("*").strip().replace("\\", "/")
-            fpath = os.path.join(target_dir, rel.replace("/", os.sep))
-            if not os.path.isfile(fpath):
-                return False
-            with open(fpath, "rb") as fh:
-                actual = hashlib.sha256(fh.read()).hexdigest()
-            if actual != expected:
-                return False
-        return True
-    except Exception:
-        return False
+    for line in raw.decode().splitlines():
+        digest, rel = line.split(None, 1)
+        p = (root / rel.replace(chr(92), "/")).resolve()
+        if root.resolve() not in p.parents or not p.is_file() or hashlib.sha256(p.read_bytes()).hexdigest() != digest:
+            return False
+    return (root / manifest.name).read_bytes() == raw
+
+
+def checked(cwd, *args):
+    result, error = run_node(list(map(str, args)), cwd)
+    if error or result.returncode:
+        raise SystemExit(error or result.stderr or result.stdout or "Falha em " + str(args[0]))
+    return result.stdout
 
 
 def detect_lifecycle(project_path, requested):
@@ -208,42 +206,54 @@ def detect_lifecycle(project_path, requested):
         if entry in ("package.json", "pyproject.toml", "Cargo.toml", "go.mod", "src", "app", "lib"):
             return "BROWNFIELD"
     entries = [e for e in os.listdir(project_path) if e not in ignore]
-    return "BROWNFIELD" if len(entries) >= 3 else "GREENFIELD"
+    return "BROWNFIELD" if entries else "GREENFIELD"
 
 
-def sync_global_slice_v83(pack_root, force=False):
-    gov_pkg = os.path.join(pack_root, "core-engines", "slice-orchestration-governor")
-    install_mjs = os.path.join(gov_pkg, "scripts", "install.mjs")
-    home = os.path.expanduser("~")
-    global_target = os.path.join(home, ".gemini", "config", "skills", "slice-orchestration-governor")
-    target_ver_file = os.path.join(global_target, "VERSION")
-    pkg_ver = read_text(os.path.join(gov_pkg, "VERSION")).strip()
-    cur_ver = read_text(target_ver_file).strip() if os.path.exists(target_ver_file) else None
-    pkg_sums = os.path.join(gov_pkg, "SHA256SUMS.txt")
+def sync_global_slice_v90(pack_root, args):
+    pkg = Path(pack_root) / "core-engines/slice-orchestration-governor"
+    target = Path.home() / ".gemini/config/skills" / pkg.name
+    manifest = pkg / "SHA256SUMS.txt"
+    if not verified(pkg, manifest):
+        raise SystemExit("O pacote do Governor diverge da versão original.")
+    if not shutil.which("node"):
+        raise SystemExit("Node.js ausente.")
+    if os.environ.get("AGY_GOVERNOR_GLOBAL_PATH") or os.environ.get("SLICE_GOVERNOR_ROOT"):
+        raise SystemExit("Remova substituições de raiz do Governor antes de vincular.")
+    if args.force_global_sync and args.skip_global_sync:
+        raise SystemExit("Opções de sincronização incompatíveis.")
+    if not args.force_global_sync and verified(target, manifest):
+        return target
+    if args.skip_global_sync:
+        raise SystemExit("Motor global ausente ou divergente da v9.0.0.")
+    current = target / "VERSION"
+    if current.exists() and not args.force_global_sync:
+        if tuple(map(int, current.read_text().strip().lstrip("v").split("."))) >= (9,0,0):
+            raise SystemExit("Motor divergente ou mais recente preservado. Confira antes de forçar.")
+    # T41 e T55 usam o diretório pessoal mesmo se o instalador recebe --home.
+    # Forneça um motor real para esses testes antes da primeira instalação.
+    home = Path.home()
+    with tempfile.TemporaryDirectory(dir=home, prefix=".dt-") as trial:
+        seed = Path(trial) / target.relative_to(home)
+        for line in manifest.read_text(encoding="utf8").splitlines():
+            rel = line.split(None, 1)[1].replace(chr(92), "/")
+            (seed/rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(pkg/rel, seed/rel)
+        shutil.copyfile(manifest, seed/manifest.name)
+        if not verified(seed, manifest):
+            raise SystemExit("Motor de validação divergente.")
+        env = {**os.environ, "USERPROFILE":trial, "HOME":trial,
+               "PYTHONUTF8":"1", "PYTHONIOENCODING":"utf-8"}
+        result = subprocess.run([shutil.which("node"), seed / "scripts/install.mjs",
+                                 "--global-only", "--non-interactive", "--home", home],
+                                cwd=seed, env=env)
+        if result.returncode:
+            raise SystemExit("Falha durante a instalação oficial da v9.")
+    if not verified(target, manifest):
+        raise SystemExit("Motor instalado não passou na conferência SHA-256.")
+    return target
 
-    if not force and cur_ver == pkg_ver and verify_checksums(global_target, pkg_sums):
-        print(f"[+] Motor global slice-orchestration-governor v{pkg_ver} verificado (SHA-256) em: {norm_posix(global_target)}")
-        return global_target
 
-    if shutil.which("node") and os.path.exists(install_mjs):
-        res, _ = run_node([install_mjs, "--global-only", "--non-interactive", "--skip-self-test"], cwd=gov_pkg)
-        if res and res.returncode == 0:
-            print(f"[+] Motor global slice-orchestration-governor v{pkg_ver} instalado em: {norm_posix(global_target)}")
-            return global_target
-        print("[!] Aviso: install.mjs --global-only retornou erro; copiando com preservação de backup.")
-
-    if os.path.exists(global_target):
-        backup_dir = os.path.join(home, ".gemini", "backups", "skills", "slice-orchestration-governor-prev")
-        if os.path.exists(backup_dir):
-            shutil.rmtree(backup_dir)
-        os.makedirs(os.path.dirname(backup_dir), exist_ok=True)
-        shutil.move(global_target, backup_dir)
-    shutil.copytree(gov_pkg, global_target)
-    print(f"[+] Motor global sincronizado em: {norm_posix(global_target)}")
-    return global_target
-
-
-def sync_companion_skills(pack_root, force=False):
+def sync_companion_skills(pack_root):
     home = os.path.expanduser("~")
     skills_root = os.path.join(home, ".gemini", "config", "skills")
     os.makedirs(skills_root, exist_ok=True)
@@ -253,42 +263,16 @@ def sync_companion_skills(pack_root, force=False):
         if not os.path.exists(src):
             continue
         if os.path.exists(dst):
-            if not force:
-                print(f"[-] Skill complementar já presente em {norm_posix(dst)} (preservada).")
-                continue
-            shutil.rmtree(dst)
+            print("Habilidade complementar existente preservada:", dst)
+            continue
+
         shutil.copytree(src, dst)
         print(f"[+] Skill complementar sincronizada em: {norm_posix(dst)}")
 
 
 def ensure_product_constitution_and_docs(pack_root, project_name, project_path, lifecycle):
     tpl_dir = os.path.join(pack_root, "templates", "project-binding")
-    agents_path = os.path.join(project_path, "AGENTS.md")
-    tpl_agents = (
-        read_text(os.path.join(tpl_dir, "AGENTS.md"))
-        .replace("{{PROJECT_NAME}}", project_name)
-        .replace("{{PROJECT_ROOT}}", norm_posix(project_path))
-    )
-    bootstrap_marker = "<!-- AGYBOT_BOOTSTRAP:START -->"
 
-    if not os.path.exists(agents_path):
-        write_text(agents_path, tpl_agents + "\n")
-        print("[+] Criado AGENTS.md com Constituição do Produto.")
-    else:
-        existing = read_text(agents_path)
-        if bootstrap_marker in existing and existing.lstrip().startswith(bootstrap_marker):
-            write_text(agents_path, tpl_agents.rstrip() + "\n\n" + existing.lstrip())
-            print("[+] Constituição do Produto adicionada acima do AGYBOT_BOOTSTRAP em AGENTS.md.")
-        else:
-            print("[-] AGENTS.md existente preservado acima do AGYBOT_BOOTSTRAP.")
-
-    design_dst = os.path.join(project_path, "DESIGN.md")
-    if not os.path.exists(design_dst):
-        tpl_design = read_text(os.path.join(tpl_dir, "DESIGN.md")).replace("{{PROJECT_NAME}}", project_name)
-        write_text(design_dst, tpl_design)
-        print("[+] Criado DESIGN.md.")
-    else:
-        print("[-] DESIGN.md existente preservado.")
 
     if lifecycle == "GREENFIELD":
         for rel in ("docs/SPEC.md", "docs/ARCHITECTURE_C4.md", "docs/ROADMAP.md"):
@@ -303,69 +287,63 @@ def ensure_product_constitution_and_docs(pack_root, project_name, project_path, 
                 print(f"[+] Criado documento Greenfield: {rel}")
 
 
-def bind_v83_project(global_gov, project_path, lifecycle, args):
-    install_mjs = os.path.join(global_gov, "scripts", "install.mjs")
-    if not shutil.which("node"):
-        print("[-] Node.js não encontrado no PATH; execute `node <global>/scripts/install.mjs --bind-only --bind-project <path>` depois.")
-        return False
-
-    res, _ = run_node(
-        [install_mjs, "--bind-only", "--bind-project", project_path, "--non-interactive", "--enable-qualified-auto"],
-        cwd=project_path,
-    )
-    if res and res.returncode == 0:
-        print("[+] Projeto vinculado ao Slice Orchestration Governor v8.3.0 (Zero-Shadow + .slices/ forwarders + .agents/hooks.json).")
-    else:
-        msg = (res.stderr or res.stdout or "").strip() if res else "unknown"
-        print(f"[!] Aviso ao vincular com install.mjs: {msg}")
-        return False
-
-    agybot_mjs = os.path.join(project_path, ".slices", "agybot.mjs")
-    if not os.path.exists(agybot_mjs):
-        return True
-
-    cfg_path = os.path.join(project_path, ".slices", "SLICE_GOVERNOR.json")
-    should_setup = (not args.skip_setup) and (not os.path.exists(cfg_path) or args.reconfigure)
-    if should_setup:
-        setup_args = [
-            agybot_mjs,
-            "setup",
-            "--autonomy", args.autonomy,
-            "--swarm", "QUALIFIED_AUTO",
-            "--transport", "NATIVE_SUBAGENTS",
-            "--vault-mode", "PROJECT_LOCAL",
-            "--visual", args.visual,
-            "--browser-mode", args.browser_mode,
-        ]
+def bind_v90_project(global_gov, project_path, lifecycle, args):
+    root = Path(project_path)
+    sl = root / ".slices"
+    config = sl / "SLICE_GOVERNOR.json"
+    installed = config.exists()
+    checked(root, global_gov / "scripts/install.mjs", "--bind-only", "--bind-project",
+            root, "--non-interactive", "--enable-qualified-auto")
+    def agy(*cmd):
+        return checked(root, sl / "agybot.mjs", *cmd)
+    def report(*cmd):
+        data = json.loads(agy(*cmd))
+        if data.get("ok") is False:
+            raise SystemExit(f"{cmd[0]} falhou: {data.get('reason', 'confira o diagnóstico')}")
+        return data
+    rules = "Reutilize a conversa do mesmo lote;Separe implementação, testes e revisão independente;Preserve a interface fora do escopo"
+    if not (root/"AGENTS.md").read_text(encoding="utf8").split("<!-- AGYBOT_BOOTSTRAP:START -->")[0].strip():
+        agy("scaffold-constitution", "--project", args.project_name, "--rules", rules)
+    agents = root / "AGENTS.md"
+    # A distribuição oficial v9 conserva um título v8 no bloco gerenciado.
+    before, marker, after = agents.read_bytes().partition(b"<!-- AGYBOT_BOOTSTRAP:START -->")
+    if marker and b"## Agy Bot v8 " in after.split(b"<!-- AGYBOT_BOOTSTRAP:END -->")[0]:
+        agents.write_bytes(before + marker + after.replace(b"## Agy Bot v8 ", b"## Agy Bot v9 ", 1))
+    agy("design-md-init", "--project", args.project_name)
+    if not args.skip_setup and (not installed or args.reconfigure):
+        setup = ["setup", "--autonomy", args.autonomy, "--swarm", "QUALIFIED_AUTO",
+                 "--transport", "NATIVE_SUBAGENTS", "--vault-mode", "PROJECT_LOCAL",
+                 "--visual", args.visual, "--browser-mode", args.browser_mode]
         if args.tracking_mode != "auto":
-            setup_args.extend(["--tracking-mode", args.tracking_mode])
-        spec_path = os.path.join(project_path, "docs", "SPEC.md")
-        if lifecycle == "GREENFIELD" and os.path.exists(spec_path):
-            setup_args.extend(["--canonical-source", "docs/SPEC.md", "--canonical-source-id", "SPEC-PRIMARY"])
-        res_setup, _ = run_node(setup_args, cwd=project_path)
-        if res_setup and res_setup.returncode == 0:
-            print("[+] Setup v8.3.0 inicializado (.slices/SLICE_GOVERNOR.json, .agy-vault/, TODO.md, CHANGELOG.md, MASTER_SLICE_CHECKLIST.md).")
-        else:
-            msg = (res_setup.stderr or res_setup.stdout or "").strip() if res_setup else "unknown"
-            print(f"[!] Aviso em `agybot setup`: {msg}")
-    else:
-        res_vault, _ = run_node([agybot_mjs, "vault-init"], cwd=project_path)
-        if res_vault and res_vault.returncode == 0:
-            print("[+] .agy-vault/ verificada e atualizada.")
-
-    spec_path = os.path.join(project_path, "docs", "SPEC.md")
-    if lifecycle == "GREENFIELD" and os.path.exists(spec_path) and os.path.exists(cfg_path):
-        res_src, _ = run_node(
-            [agybot_mjs, "source-register", "--id", "SPEC-PRIMARY", "--ref", "docs/SPEC.md", "--persistence", "LIVING"],
-            cwd=project_path,
-        )
-        if res_src and res_src.returncode == 0:
-            print("[+] Fonte canônica `SPEC-PRIMARY` (`docs/SPEC.md`, LIVING) registrada no Governor.")
-
-    res_taste, _ = run_node([agybot_mjs, "design-taste-init"], cwd=project_path)
-    if res_taste and res_taste.returncode == 0:
-        print("[+] .slices/DESIGN_TASTE.md inicializado (Anti-Pill U1/U9/U26).")
-    return True
+            setup.extend(["--tracking-mode", args.tracking_mode])
+        if args.checklist:
+            setup.extend(["--checklist-path", args.checklist])
+        if lifecycle == "GREENFIELD":
+            setup.extend(["--canonical-source", "docs/SPEC.md", "--canonical-source-id", "SPEC-PRIMARY"])
+        agy(*setup)
+        if lifecycle == "GREENFIELD":
+            agy("source-register", "--id", "SPEC-PRIMARY", "--ref", "docs/SPEC.md", "--persistence", "LIVING")
+    if not (sl/"DESIGN_TASTE.md").exists():
+        agy("design-taste-init")
+    audit = report("agents-audit")
+    print("AGENTS.md:", audit.get("health"), audit.get("warnings", []))
+    if args.skip_setup and not installed:
+        print("Configuração inicial pendente por solicitação.")
+        return
+    doc = report("doctor")
+    engine = doc.get("pythonEngine", {})
+    gov = doc.get("governance", {})
+    if not (doc.get("governorVersion") == "9.0.0" and gov.get("onboarded") and gov.get("zeroShadowSafe")
+            and gov.get("hooksInstalled") and gov.get("hookSelfCheckPassed")
+            and config.exists() and doc.get("ok") and engine.get("available") and len(engine.get("modules", [])) >= 5
+            and doc.get("governance", {}).get("hooksKey") == "agybot-v9"):
+        raise SystemExit("Diagnóstico incompleto. Confira doctor, Python 3 e o vínculo v9.")
+    if args.checklist and json.loads(config.read_text(encoding="utf8"))["tracking"]["checklistPath"] != args.checklist:
+        raise SystemExit("Checklist divergente. Confira a configuração existente.")
+    if not args.no_index:
+        index = report("brain-index")
+        print("Índice local:", index.get("engine"), index.get("indexed"))
+    print("Governor 9.0.0 verificado.")
 
 
 def render_roles(pack_root, project_name, project_path, team_name, platform_label, coord_channel):
@@ -400,8 +378,9 @@ def emit_adapters(pack_root, project_name, project_path, team_name, lifecycle, a
         "Ambiente Agêntico Compatível", "orquestração nativa do ambiente"
     )
     canonical = {
-        "schemaVersion": "dev-team-installation/3.0.0",
-        "governor": "slice-orchestration-governor@8.3.0",
+        "v9": {"modes": ["spec", "logic", "performance", "security"], "index": "brain-index", "contextBudget": 6000, "impasse": {"pivot":55, "stop":80}, "workflows":["fanout-review","test-fix-loop","migration-audit"]},
+        "schemaVersion": "dev-team-installation/4.0.0",
+        "governor": "slice-orchestration-governor@9.0.0",
         "projectName": project_name,
         "projectRoot": root_posix,
         "teamName": team_name,
@@ -438,7 +417,17 @@ def emit_adapters(pack_root, project_name, project_path, team_name, lifecycle, a
     if not model_sel:
         model_sel = None
 
-    if "openmausbot" in selected:
+    if "openmausbot" in selected and args.existing_team:
+        ops = []
+        for spec, soul in canonical_roles:
+            start = soul.index("## Dev Team 4.0.0")
+            ops.append({"action":"update", "botId": args.existing_team[spec["key"]],
+                        "fields":{"soulAppend":chr(10)*2 + soul[start:].strip()}})
+        payload = {"reason": f"Atualizar {team_name} para Dev Team 4.0.0 e Governor 9.0.0", "operations":ops}
+        write_text(os.path.join(adapters_dir, "openmausbot.update.json"), json.dumps(payload, indent=2, ensure_ascii=False) + chr(10))
+    elif "openmausbot" in selected:
+        if not model_sel or len(model_sel) != 2:
+            print("OpenMausBot: modelo e instância pendentes. Complete o plano antes da criação.")
         plat_name, coord = PLATFORM_LABELS["openmausbot"]
         roles = render_roles(pack_root, project_name, project_path, team_name, plat_name, coord)
         ops = []
@@ -448,19 +437,15 @@ def emit_adapters(pack_root, project_name, project_path, team_name, lifecycle, a
                 "title": spec["title"],
                 "section": team_name,
                 "chiefOfStaff": spec["chief"],
-                "mascotBody": spec["mascot_body"],
-                "color": spec["color"],
                 "cwd": project_path,
                 "soul": soul,
             }
-            if model_sel:
+            if model_sel and len(model_sel) == 2:
                 fields["modelSelection"] = model_sel
             ops.append({"action": "create", "key": spec["key"], "fields": fields})
         payload = {
-            "platform": "openmausbot",
-            "note": "Aplicar com propose_team_setup após validar modelos disponíveis via list_team_setup.",
             "newTeams": [team_name],
-            "reason": f"Criar equipe autônoma v3.0.0 (Governor v8.3.0) para {project_name}",
+            "reason": f"Criar equipe autônoma v4.0.0 (Governor v9.0.0) para {project_name}",
             "operations": ops,
         }
         write_text(os.path.join(adapters_dir, "openmausbot.propose_team_setup.json"), json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
@@ -472,7 +457,7 @@ def emit_adapters(pack_root, project_name, project_path, team_name, lifecycle, a
             "platform": "openbot",
             "teamName": team_name,
             "projectRoot": root_posix,
-            "governorVersion": "8.3.0",
+            "governorVersion": "9.0.0",
             "bots": [
                 {
                     "id": spec["slug"],
@@ -499,10 +484,10 @@ def emit_adapters(pack_root, project_name, project_path, team_name, lifecycle, a
         runtime_adapter = args.adapter_runtime or "auto"
         pack_lines = [
             'schemaVersion: "paperclip-team-pack/v1"',
-            f'name: "{team_name}"',
-            f'projectName: "{project_name}"',
-            f'projectRoot: "{root_posix}"',
-            'governor: "slice-orchestration-governor@8.3.0"',
+            f'name: {json.dumps(team_name,ensure_ascii=False)}',
+            f'projectName: {json.dumps(project_name,ensure_ascii=False)}',
+            f'projectRoot: {json.dumps(root_posix,ensure_ascii=False)}',
+            'governor: "slice-orchestration-governor@9.0.0"',
             "executionPolicy:",
             "  reviewStage:",
             "    enabled: true",
@@ -521,10 +506,10 @@ def emit_adapters(pack_root, project_name, project_path, team_name, lifecycle, a
                 f'name: "{spec["role_name"]}"',
                 f'title: "{spec["title"]}"',
                 f'role: "{spec["paperclip_role"]}"',
-                f'department: "{team_name}"',
+                f'department: {json.dumps(team_name,ensure_ascii=False)}',
                 f"reportsTo: {reports_line}",
-                f'adapter: "{runtime_adapter}"',
-                f'cwd: "{root_posix}"',
+                f'adapter: {json.dumps(runtime_adapter,ensure_ascii=False)}',
+                f'cwd: {json.dumps(root_posix,ensure_ascii=False)}',
                 f'isolatedWorkspaces: {"true" if spec["can_edit_code"] else "false"}',
                 "skills:",
                 '  - "slice-orchestration-governor"',
@@ -540,7 +525,7 @@ def emit_adapters(pack_root, project_name, project_path, team_name, lifecycle, a
                 f'    name: "{spec["role_name"]}"',
                 f'    role: "{spec["paperclip_role"]}"',
                 f"    reportsTo: {reports_line}",
-                f'    adapter: "{runtime_adapter}"',
+                f'    adapter: {json.dumps(runtime_adapter,ensure_ascii=False)}',
                 f'    configFile: "paperclip_agents/{spec["slug"]}.yaml"',
             ])
         write_text(os.path.join(adapters_dir, "paperclip.company_pack.yaml"), "\n".join(pack_lines) + "\n")
@@ -552,8 +537,8 @@ def emit_adapters(pack_root, project_name, project_path, team_name, lifecycle, a
             "platform": "grok-bot",
             "teamName": team_name,
             "projectRoot": root_posix,
-            "governor": "slice-orchestration-governor@8.3.0",
-            "defaultModel": args.model or "grok-4.7",
+            "governor": "slice-orchestration-governor@9.0.0",
+            "defaultModel": args.model,
             "routing": {
                 "coordinator": "tech-lead",
                 "classes": {
@@ -580,7 +565,7 @@ def emit_adapters(pack_root, project_name, project_path, team_name, lifecycle, a
         plat_name, coord = PLATFORM_LABELS["generic"]
         roles = render_roles(pack_root, project_name, project_path, team_name, plat_name, coord)
         md_parts = [
-            f"# {team_name} — Prompts dos Especialistas (v3.0.0 / Governor v8.3.0)\n",
+            f"# {team_name} — Prompts dos Especialistas (v4.0.0 / Governor v9.0.0)\n",
             f"- Projeto: **{project_name}** (`{root_posix}`)",
             f"- Ciclo de vida detectado: `{lifecycle}`\n",
         ]
@@ -592,7 +577,7 @@ def emit_adapters(pack_root, project_name, project_path, team_name, lifecycle, a
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Vincula equipe de dev universal v3.0.0 (Slice Governor v8.3.0) a um projeto.")
+    parser = argparse.ArgumentParser(description="Vincula equipe de dev universal v4.0.0 (Slice Governor v9.0.0) a um projeto.")
     parser.add_argument("--project-name", required=True, help="Nome do projeto (ex: MeuProjeto)")
     parser.add_argument("--project-path", required=True, help="Caminho absoluto da raiz do projeto")
     parser.add_argument("--platform", default="all", choices=["all", "openmausbot", "openbot", "paperclip", "grok-bot", "generic"], help="Plataforma alvo dos adaptadores")
@@ -601,7 +586,7 @@ def main():
     parser.add_argument("--model", default=None, help="Modelo padrão opcional para os agentes")
     parser.add_argument("--instance-id", default=None, help="ID de instância/provedor opcional (OpenMausBot/OpenBot)")
     parser.add_argument("--adapter-runtime", default="auto", help="Runtime de execução Paperclip (codex, claude_local, opencode, grok, gemini, process, auto)")
-    parser.add_argument("--autonomy", default="AUTONOMY_FIRST", choices=["AUTONOMY_FIRST", "BALANCED", "OWNER_GUIDED"], help="Política de autonomia inicial do v8.3.0")
+    parser.add_argument("--autonomy", default="AUTONOMY_FIRST", choices=["AUTONOMY_FIRST", "BALANCED", "OWNER_GUIDED"], help="Política de autonomia inicial do v9.0.0")
     parser.add_argument("--visual", default="HYBRID", choices=["HUMAN_MANUAL", "HYBRID", "AUTOMATED_FOCUSED"], help="Política de aceitação visual")
     parser.add_argument("--browser-mode", default="CHROME_DEVTOOLS_OR_PLAYWRIGHT", choices=["CHROME_DEVTOOLS_OR_PLAYWRIGHT", "CHROME_DEVTOOLS", "PLAYWRIGHT_HEADLESS", "MANUAL_ONLY"], help="Modo de verificação de navegador")
     parser.add_argument("--tracking-mode", default="auto", choices=["auto", "GOVERNOR_MANAGED", "PROJECT_OWN_DOCS"], help="Modo de tracking (TODO/CHANGELOG/MASTER)")
@@ -610,32 +595,52 @@ def main():
     parser.add_argument("--skip-global-sync", action="store_true", help="Não instalar/atualizar o motor global em ~/.gemini/config/skills/")
     parser.add_argument("--force-global-sync", action="store_true", help="Forçar reinstalação do motor global mesmo se SHA-256 bater")
     parser.add_argument("--sync-companions", action="store_true", help="Sincronizar também craft-design e cinematic-site-components em ~/.gemini/config/skills/")
+    parser.add_argument("--checklist", help="Checklist já existente dentro do projeto")
+    parser.add_argument("--no-index", action="store_true", help="Não criar índice local de documentos")
+    parser.add_argument("--existing-team", help="JSON local de chaves e IDs dos sete bots para atualização no OpenMausBot")
     args = parser.parse_args()
+    if args.existing_team:
+        ids = json.loads(read_text(args.existing_team))
+        if (args.platform not in ("all","openmausbot") or not isinstance(ids, dict)
+                or set(ids) != {r["key"] for r in ROLES_SPEC}
+                or not all(isinstance(i, str) and i.strip() == i and i for i in ids.values())
+                or len(set(ids.values())) != 7):
+            parser.error("Use sete IDs únicos e válidos, mapeados por papel, na plataforma OpenMausBot.")
+        args.existing_team = ids
 
     project_path = os.path.abspath(args.project_path)
     os.makedirs(project_path, exist_ok=True)
     team_name = args.team_name or f"{args.project_name} Devs"
     pack_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
     lifecycle = detect_lifecycle(project_path, args.lifecycle)
+    prior = Path(project_path)/".slices/team-adapters/team_spec.canonical.json"
+    if args.lifecycle == "auto" and prior.is_file():
+        if not set(os.listdir(project_path)) - {".git",".gitignore",".agents",".slices",".agy-vault",".agy-backups",".scratch","AGENTS.md","DESIGN.md","docs","context","PROJECT_IMPLEMENTATION_MEMORY.md"}:
+            if json.loads(read_text(prior)).get("lifecycle") == "GREENFIELD":
+                lifecycle = "GREENFIELD"
 
     print(f"[*] Projeto: {args.project_name} ({norm_posix(project_path)}) | Ciclo: {lifecycle} | Plataforma: {args.platform}")
 
+    if args.checklist:
+        checklist = (Path(project_path) / args.checklist).resolve()
+        if Path(project_path).resolve() not in checklist.parents or not checklist.is_file():
+            parser.error("O checklist precisa existir dentro do projeto.")
+        args.checklist = checklist.relative_to(Path(project_path).resolve()).as_posix()
+    plan = Path(project_path) / ".slices/team-adapters"
+    if args.platform in ("all","openmausbot"):
+        opposite = "openmausbot.propose_team_setup.json" if args.existing_team else "openmausbot.update.json"
+        if (plan/opposite).exists():
+            parser.error("Arquive o plano anterior antes de alternar entre criação e atualização.")
+    global_gov = sync_global_slice_v90(pack_root, args)
+    if args.sync_companions:
+        sync_companion_skills(pack_root)
     ensure_product_constitution_and_docs(pack_root, args.project_name, project_path, lifecycle)
-
-    if not args.skip_global_sync:
-        global_gov = sync_global_slice_v83(pack_root, force=args.force_global_sync)
-        if args.sync_companions:
-            sync_companion_skills(pack_root, force=args.force_global_sync)
-        bind_v83_project(global_gov, project_path, lifecycle, args)
-    else:
-        global_gov = os.path.join(os.path.expanduser("~"), ".gemini", "config", "skills", "slice-orchestration-governor")
-        if os.path.exists(global_gov):
-            bind_v83_project(global_gov, project_path, lifecycle, args)
+    bind_v90_project(global_gov, project_path, lifecycle, args)
 
     adapters_dir = emit_adapters(pack_root, args.project_name, project_path, team_name, lifecycle, args)
 
     print(f"[+] Adaptadores multiplataforma gerados em: {norm_posix(adapters_dir)}")
-    print("[*] Vínculo v3.0.0 concluído com sucesso.")
+    print("Dev Team 4.0.0 preparado. A aplicação dos perfis é feita pela plataforma.")
 
 
 if __name__ == "__main__":

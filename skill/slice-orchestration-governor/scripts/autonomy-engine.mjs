@@ -388,7 +388,7 @@ export function runAutoLearn({ root, slicesDir, vaultDir, promoteSafe = false, r
       '',
       `**Recommended deterministic gate / rule:** ${sig.ruleHint}`,
       '',
-      '> Automatically captured by Agy Bot v8.3.0 (Zero Manual Initiative).',
+      '> Automatically captured by Agy Bot v9.0.0 (Zero Manual Initiative).',
       ''
     ].join('\n'));
     state.items.push({
@@ -507,7 +507,14 @@ export function runEnvironmentDoctor({ root, slicesDir, globalRoot, cfgObj, runt
     });
   }
 
-  const ok = Boolean(runtimeSnapshot?.safe && hookSelfCheck && hooksJson?.['agybot-v8']?.enabled !== false);
+  const hookEntry = hooksJson?.['agybot-v9'] || hooksJson?.['agybot-v8'] || null;
+  const hooksKey = hooksJson?.['agybot-v9'] ? 'agybot-v9' : (hooksJson?.['agybot-v8'] ? 'agybot-v8' : null);
+  const pyModulesDir = path.join(globalRoot || path.dirname(path.dirname(slicesDir)), 'scripts', 'py');
+  const pyModules = fs.existsSync(pyModulesDir) ? fs.readdirSync(pyModulesDir).filter(f => f.endsWith('.py')).sort() : [];
+  const agentsAudit = auditAgentsMd({ root });
+  const designMdExists = fs.existsSync(path.join(root, 'DESIGN.md'));
+
+  const ok = Boolean(runtimeSnapshot?.safe && hookSelfCheck && hookEntry?.enabled !== false);
   return {
     ok,
     governorVersion: hookVersion,
@@ -520,12 +527,21 @@ export function runEnvironmentDoctor({ root, slicesDir, globalRoot, cfgObj, runt
       python: pythonVer || 'NOT_FOUND',
       testRunners: depNames.filter(d => ['vitest', 'jest', '@playwright/test', 'playwright', 'cypress', 'mocha'].includes(d))
     },
+    pythonEngine: {
+      available: Boolean(pythonVer),
+      stdlibOnly: true,
+      modules: pyModules
+    },
     governance: {
       zeroShadowSafe: Boolean(runtimeSnapshot?.safe),
       globalRuntimePath: globalRoot,
-      hooksInstalled: Boolean(hooksJson?.['agybot-v8']),
+      hooksInstalled: Boolean(hookEntry),
+      hooksKey,
       hookSelfCheckPassed: hookSelfCheck,
-      onboarded: Boolean(cfgObj?.agyBot?.onboardedAt)
+      onboarded: Boolean(cfgObj?.agyBot?.onboardedAt),
+      agentsHealth: agentsAudit.health,
+      agentsLines: agentsAudit.lineCount,
+      designMdPresent: designMdExists
     },
     browser: {
       webSurfaceDetected: webSignals,
@@ -727,30 +743,29 @@ export function inspectProjectLifecycle({ root, cfgObj = null }) {
   const mode = isBrownfield ? 'BROWNFIELD' : 'GREENFIELD';
 
   const agentsPath = path.join(root, 'AGENTS.md');
-  let constitutionPresent = false;
-  if (fs.existsSync(agentsPath)) {
-    const rawAgents = fs.readFileSync(agentsPath, 'utf8');
-    const stripped = rawAgents.replace(/<!--\s*AGYBOT_BOOTSTRAP:START\s*-->[\s\S]*?<!--\s*AGYBOT_BOOTSTRAP:END\s*-->/g, '').trim();
-    constitutionPresent = stripped.length > 40;
-  }
+  const agentsCheck = auditAgentsMd({ root });
+  const constitutionPresent = agentsCheck.constitutionPresent;
 
+  const designMdPath = path.join(root, 'DESIGN.md');
+  const designMdPresent = fs.existsSync(designMdPath);
   const tastePrimary = path.join(root, '.slices', 'DESIGN_TASTE.md');
   const tasteLegacy = path.join(root, '.unslop-ui', 'taste.md');
   const designTastePath = fs.existsSync(tastePrimary) ? tastePrimary : (fs.existsSync(tasteLegacy) ? tasteLegacy : null);
 
-  const docCandidates = ['docs/SPEC.md', 'SPEC.md', 'docs/ARCHITECTURE_C4.md', 'docs/ROADMAP.md', 'ROADMAP.md', 'PRD.md', 'README.md']
+  const docCandidates = ['DESIGN.md', 'docs/SPEC.md', 'SPEC.md', 'docs/ARCHITECTURE_C4.md', 'docs/ROADMAP.md', 'ROADMAP.md', 'PRD.md', 'README.md']
     .filter(rel => fs.existsSync(path.join(root, rel)));
 
   const nextActions = mode === 'GREENFIELD'
     ? [
-        'Run /grill-me greenfield discovery (mission, stack, cost/deploy constraints, visual reference).',
-        'Run agybot scaffold-constitution to create Product Constitution in AGENTS.md + initial SPEC/C4/ROADMAP.',
-        'Run agybot design-taste-init before generating any UI to lock tokens & anti-pill rules in .slices/DESIGN_TASTE.md.'
+        'Run /plan /grill-me greenfield discovery (mission, stack, cost/deploy constraints, visual direction).',
+        'Run agybot scaffold-constitution to create a compact (<150 lines) AGENTS.md with exact commands & Progressive Disclosure.',
+        'Run agybot design-md-init (9-section DESIGN.md) and design-taste-init before generating any UI.'
       ]
     : [
-        'Run read-only Brownfield audit (doctor + baseline tests/lint) preserving existing working UX (UNMENTIONED_UI_IS_FROZEN).',
-        ...(constitutionPresent ? [] : ['Run agybot scaffold-constitution to capture repo invariants in AGENTS.md above AGYBOT_BOOTSTRAP.']),
-        ...(!designTastePath && hasUiIndicators ? ['Run agybot design-taste-init to capture existing design tokens and anti-pill guardrails in .slices/DESIGN_TASTE.md.'] : []),
+        'Run read-only Brownfield audit (doctor + baseline tests/lint via q.mjs) preserving existing working UX (UNMENTIONED_UI_IS_FROZEN).',
+        ...(constitutionPresent ? (agentsCheck.health === 'HEAVY' ? ['Run agybot agents-audit to slim AGENTS.md under 250 lines using Progressive Disclosure links.'] : []) : ['Run agybot scaffold-constitution to capture repo commands & invariants in AGENTS.md above AGYBOT_BOOTSTRAP.']),
+        ...(!designMdPresent && hasUiIndicators ? ['Run agybot design-md-init to absorb existing CSS/Tailwind tokens into a 9-section DESIGN.md.'] : []),
+        ...(!designTastePath && hasUiIndicators ? ['Run agybot design-taste-init to lock anti-pill guardrails in .slices/DESIGN_TASTE.md.'] : []),
         ...((cfgObj?.canonicalProductSources || []).length === 0 && docCandidates.length ? [`Register existing canonical docs with source-register (${docCandidates[0]}).`] : [])
       ];
 
@@ -761,11 +776,209 @@ export function inspectProjectLifecycle({ root, cfgObj = null }) {
     codeDirs,
     hasUiIndicators,
     constitutionPresent,
+    agentsLines: agentsCheck.lineCount,
+    agentsHealth: agentsCheck.health,
+    designMdPresent,
     designTastePresent: Boolean(designTastePath),
     designTastePath: designTastePath ? path.relative(root, designTastePath).replaceAll('\\', '/') : null,
     docCandidates,
     nextActions
   };
+}
+
+/**
+ * Cross-platform Python 3 resolver and stdlib helper runner with graceful fallback.
+ */
+export function resolvePythonBinary() {
+  const candidates = process.platform === 'win32'
+    ? [['python', []], ['py', ['-3']], ['python3', []]]
+    : [['python3', []], ['python', []]];
+  for (const [bin, prefix] of candidates) {
+    try {
+      const r = spawnSync(bin, [...prefix, '--version'], { encoding: 'utf8', windowsHide: true, timeout: 2500 });
+      if (r.status === 0 && /python\s+3\./i.test(`${r.stdout || ''} ${r.stderr || ''}`)) {
+        return { bin, prefix };
+      }
+    } catch {}
+  }
+  return null;
+}
+
+export function runPythonModule(scriptDir, pyFile, args = [], { cwd = process.cwd(), timeoutMs = 15000 } = {}) {
+  const py = resolvePythonBinary();
+  const fullScript = path.join(scriptDir, 'py', pyFile);
+  if (!py || !fs.existsSync(fullScript)) {
+    return { ok: false, pythonAvailable: Boolean(py), scriptExists: fs.existsSync(fullScript), status: -1, stdout: '', stderr: 'PYTHON_OR_SCRIPT_UNAVAILABLE', json: null };
+  }
+  const r = spawnSync(py.bin, [...py.prefix, fullScript, ...args], { cwd, encoding: 'utf8', windowsHide: true, timeout: timeoutMs });
+  let parsed = null;
+  const txt = String(r.stdout || '').trim();
+  for (let i = txt.lastIndexOf('{'); i >= 0; i = txt.lastIndexOf('{', i - 1)) {
+    try { parsed = JSON.parse(txt.slice(i)); break; } catch {}
+  }
+  return { ok: r.status === 0, pythonAvailable: true, scriptExists: true, status: r.status ?? 1, stdout: r.stdout || '', stderr: r.stderr || '', json: parsed };
+}
+
+/**
+ * Detects concrete executable commands and package manager from repo manifests.
+ */
+function detectRepoCommands(root) {
+  const commands = [];
+  const pkgPath = path.join(root, 'package.json');
+  if (fs.existsSync(pkgPath)) {
+    const pm = fs.existsSync(path.join(root, 'pnpm-lock.yaml')) ? 'pnpm'
+      : fs.existsSync(path.join(root, 'yarn.lock')) ? 'yarn'
+      : (fs.existsSync(path.join(root, 'bun.lockb')) || fs.existsSync(path.join(root, 'bun.lock'))) ? 'bun'
+      : 'npm';
+    const runPrefix = pm === 'npm' ? 'npm run' : pm;
+    commands.push(`- **Package manager:** \`${pm}\` (do not mix lockfiles)`);
+    const pkg = readJsonSafe(pkgPath, {});
+    const scripts = pkg?.scripts || {};
+    for (const k of ['dev', 'build', 'lint', 'typecheck', 'check', 'test']) {
+      if (scripts[k]) commands.push(`- **${k}:** \`${pm === 'npm' && k === 'test' ? 'npm test' : `${runPrefix} ${k}`}\``);
+    }
+  }
+  if (fs.existsSync(path.join(root, 'pyproject.toml')) || fs.existsSync(path.join(root, 'pytest.ini'))) {
+    commands.push('- **Python tests:** `pytest` (run targeted module tests before full suite)');
+  }
+  if (fs.existsSync(path.join(root, 'Cargo.toml'))) {
+    commands.push('- **Rust check/test:** `cargo check` / `cargo test`');
+  }
+  if (fs.existsSync(path.join(root, 'go.mod'))) {
+    commands.push('- **Go test:** `go test ./...`');
+  }
+  if (!commands.length) {
+    commands.push('- **Verify:** `node .slices/agybot.mjs q -- <project-test-or-build-cmd>`');
+  }
+  return commands;
+}
+
+/**
+ * Audits AGENTS.md for token economy (<250 lines), exact commands, Progressive Disclosure, and DoD.
+ */
+export function auditAgentsMd({ root, subdir = '' }) {
+  const targetDir = subdir ? path.resolve(root, subdir) : path.resolve(root);
+  const agentsPath = path.join(targetDir, 'AGENTS.md');
+  if (!fs.existsSync(agentsPath)) {
+    return { exists: false, path: agentsPath, lineCount: 0, constitutionPresent: false, health: 'MISSING', warnings: ['AGENTS.md missing; run agybot scaffold-constitution.'] };
+  }
+  const raw = fs.readFileSync(agentsPath, 'utf8');
+  const lines = raw.split(/\r?\n/);
+  const stripped = raw.replace(/<!--\s*AGYBOT_BOOTSTRAP:START\s*-->[\s\S]*?<!--\s*AGYBOT_BOOTSTRAP:END\s*-->/g, '').trim();
+  const constitutionPresent = stripped.length > 40;
+  const hasCommands = /```|`(?:npm|pnpm|yarn|bun|pytest|cargo|go |make |node )/i.test(stripped);
+  const hasDoD = /definition of done|crit[eé]rio de conclus[aã]o|handoff-verify|must pass/i.test(stripped);
+  const hasProgressive = /DESIGN\.md|DESIGN_TASTE\.md|docs\/|progressive disclosure|references\//i.test(stripped);
+  const warnings = [];
+  if (!constitutionPresent) warnings.push('Missing product constitution section above AGYBOT_BOOTSTRAP.');
+  if (lines.length > 250) warnings.push(`AGENTS.md has ${lines.length} lines (>250); move bulky specs to docs/ and link via Progressive Disclosure to save tokens.`);
+  if (constitutionPresent && !hasCommands) warnings.push('No executable build/lint/test commands detected in AGENTS.md.');
+  if (constitutionPresent && !hasDoD) warnings.push('Missing explicit Definition of Done section.');
+  const health = !constitutionPresent ? 'BOOTSTRAP_ONLY' : (lines.length > 250 ? 'HEAVY' : (warnings.length ? 'NEEDS_POLISH' : 'OPTIMAL'));
+  return {
+    exists: true,
+    path: agentsPath,
+    lineCount: lines.length,
+    approxTokens: Math.ceil(raw.length / 4),
+    constitutionPresent,
+    hasCommands,
+    hasDoD,
+    hasProgressive,
+    health,
+    warnings
+  };
+}
+
+/**
+ * Absorbs existing CSS/Tailwind tokens and initializes a 9-section DESIGN.md (awesome-design-md standard).
+ */
+export function initDesignMdFile({ root, projectName = 'Project', force = false }) {
+  const designPath = path.join(root, 'DESIGN.md');
+  if (fs.existsSync(designPath) && !force) {
+    return { created: false, path: designPath, message: 'Existing DESIGN.md preserved.' };
+  }
+  // Discover existing project CSS tokens & brand clues non-destructively
+  const cssTokens = [];
+  const cssCandidates = [
+    'src/app/globals.css', 'app/globals.css', 'src/index.css', 'src/styles/globals.css',
+    'src/styles/tokens.css', 'styles/globals.css', 'web/src/index.css', 'web/src/app/globals.css'
+  ];
+  for (const rel of cssCandidates) {
+    const abs = path.join(root, rel);
+    if (!fs.existsSync(abs)) continue;
+    const raw = fs.readFileSync(abs, 'utf8');
+    const matches = raw.match(/--[a-z0-9-]+\s*:\s*[^;\n]{1,60};/gi) || [];
+    for (const m of matches.slice(0, 12)) cssTokens.push(`${m.trim()} /* from ${rel} */`);
+    if (cssTokens.length >= 12) break;
+  }
+  const hasTailwind = ['tailwind.config.js', 'tailwind.config.ts', 'tailwind.config.mjs'].some(f => fs.existsSync(path.join(root, f)));
+  const hasBrandDir = fs.existsSync(path.join(root, 'docs', 'brand')) || fs.existsSync(path.join(root, 'public', 'brand'));
+
+  const tokenLines = cssTokens.length
+    ? cssTokens.map(t => `- \`${t}\``)
+    : [
+        '- **Canvas / Surface:** Define neutral base (avoid pure `#000000` or oversaturated purple glows).',
+        '- **Primary Accent:** Max 1 primary brand accent reserved for key actions (saturation < 80%).',
+        '- **Text Hierarchy:** Primary ink, muted secondary ink, and hairline borders (`1px`).'
+      ];
+
+  const content = [
+    '---',
+    `name: "${projectName}-Design-System"`,
+    'standard: "DESIGN.md-9-section"',
+    `tailwindDetected: ${hasTailwind}`,
+    `brandAssetsDetected: ${hasBrandDir}`,
+    '---',
+    '',
+    `# DESIGN.md — ${projectName}`,
+    '',
+    '> Source of visual truth for AI coding agents. Precedence: `AGENTS.md` > `DESIGN.md` > `.slices/DESIGN_TASTE.md` > automated `hygiene-audit`.',
+    '> Scope lock: `UNMENTIONED_UI_IS_FROZEN` — never restyle unrelated screens outside task scope.',
+    '',
+    '## 1. Visual Theme & Atmosphere',
+    `- **Product Visual Thesis:** Crisp, intentional, production-grade UI for **${projectName}** (authored feel, zero generic template clutter).`,
+    hasBrandDir ? '- **Brand Authority:** Extract final palette/logos from existing `docs/brand` or `public/brand` assets.' : '- **Density & Mood:** Clean hierarchy, generous whitespace on landing pages, high-clarity tables/hairlines on dense dashboards.',
+    '',
+    '## 2. Color Palette & Roles',
+    ...tokenLines,
+    '',
+    '## 3. Typography Rules',
+    '- **Font Pairing:** Use the repository font stack (prefer distinct sans/mono pairings over generic defaults; never use serif on operational dashboards).',
+    '- **Hero & Heading Discipline:** Keep hero `<h1>` within 2–3 lines (`clamp(...)`, wide container); avoid extra-heavy `font-black` (`U19`) unless canonical.',
+    '',
+    '## 4. Component Stylings',
+    '- **Reuse Order:** Strictly follow `REUSE -> VARIANT -> EXTEND -> NEW` using existing repo primitives first.',
+    '- **Interactive States:** Every interactive flow requires Loading (skeletons), Empty, Error (inline), and Tactile Active states.',
+    '- **Controls & Cards:** Keep real interactive `<button>`/`<a>`/`[role="tab"]` clearly styled; avoid card-inside-card nesting (`D6_NESTED_CARD`) — use `border-t` / `divide-y` in dense views.',
+    '',
+    '## 5. Layout Principles',
+    '- **Grid & Rhythm:** 4px/8px spacing scale (no off-scale `mt-[13px]` `U18`); use CSS Grid + `grid-flow-dense` for Bento layouts so zero empty dead cells appear.',
+    '- **Viewport Stability:** Always use `min-h-[100dvh]` instead of `h-screen` (`D1_HSCREEN`) to prevent mobile browser jumps.',
+    '',
+    '## 6. Depth & Elevation',
+    '- Prefer crisp `1px` hairline borders and subtle background-tinted elevation over heavy drop shadows or neon outer glows (`U17`).',
+    '',
+    '## 7. Do\'s and Don\'ts',
+    '- **Do:** Verify `package.json` before importing any UI/icon/motion library; preserve accessibility (`<label>`, `aria-label`, `alt`, contrast AA+).',
+    '- **Don\'t (Anti-Pill `U1`/`U9`/`U26`):** Never scatter decorative `rounded-full` eyebrow/meta pills above headings or across cards, nor fake hardcoded `NEW`/`AI`/`PRO`/`LIVE` badges without live runtime state.',
+    '- **Don\'t (Anti-Slop):** Zero emojis in code/UI (`D2_EMOJI_UI`), zero cheap meta-labels (`SECTION 01`, `D5_META_LABEL`), zero cliché placeholders (`John Doe`, `Acme`, `99.99%`, `D4_FAKE_PLACEHOLDER`), zero raw `window.addEventListener("scroll")` or layout-property animations (`D3_SCROLL_LISTENER` / `U20`).',
+    '',
+    '## 8. Responsive Behavior',
+    '- Verify both desktop (`1280x720`) and mobile (`390x844`) with zero horizontal overflow, zero overlap, and single-column collapse below `768px`.',
+    '',
+    '## 9. Agent Prompt Guide',
+    `- *"Follow DESIGN.md for ${projectName}: reuse existing tokens/components, keep hero <=3 lines, avoid decorative pill clutter, and run \`node .slices/agybot.mjs hygiene-audit --changed\` before handoff."*`,
+    '',
+    '## Keep',
+    '- *(List intentional brand badges/patterns that automated lint must preserve.)*',
+    '',
+    '## Off',
+    '- *(List specific lint rule IDs waived for this repo only when intentional, e.g. `- D2_EMOJI_UI`.)*',
+    ''
+  ].join('\n');
+
+  writeTextAtomic(designPath, content);
+  return { created: true, path: designPath, absorbedCssTokens: cssTokens.length, message: 'Initialized 9-section DESIGN.md with project tokens and anti-slop guardrails.' };
 }
 
 /**
@@ -780,17 +993,17 @@ export function initDesignTasteFile({ root, projectName = 'Project', force = fal
   const content = [
     `# Design Taste & UI Guardrails — ${projectName}`,
     '',
-    '> Precedence: Project Brand Assets / Canonical Design Reference > ## Keep > ## Bans / ## Off > Global design-lint.',
+    '> Precedence: `AGENTS.md` > `DESIGN.md` > `.slices/DESIGN_TASTE.md` (`## Keep` > `## Bans` / `## Off`) > Global `hygiene-audit` / `design-lint`.',
     '> Scope safety: UNMENTIONED_UI_IS_FROZEN — never restyle unrelated screens without explicit scope.',
     '',
     '## Tokens & Component Reuse',
     '- Follow **REUSE -> VARIANT -> EXTEND -> NEW** before building custom components.',
-    hasBrandDir ? '- Official brand assets detected (`docs/brand` or `public/brand`): extract palette/typography from them directly.' : '- Record approved palette hexes, spacing scale, and font stack here before building UI.',
+    hasBrandDir ? '- Official brand assets detected (`docs/brand` or `public/brand`): extract palette/typography from them directly.' : '- Record approved palette hexes, spacing scale, and font stack in `DESIGN.md` or here before building UI.',
     '',
     '## Bans',
     '- **Zero Decorative Pills Spam (`U1` / `U26`):** NEVER scatter `rounded-full` status/eyebrow/meta pills above headings or across every card unless listed under `## Keep` or required by an interactive control/tab.',
     '- **No Fake State Badges (`U9` / `U10`):** No hardcoded `NEW` / `AI` / `PRO` / `LIVE` badges or `animate-pulse` dots unless backed by real runtime state.',
-    '- **No Decorative Edge Stripes (`U24`) or Off-Scale Spacing (`U18`):** Use container padding/tokens, never `border-l-4` accents or arbitrary `mt-[13px]` values.',
+    '- **Mobile & Motion Safety (`D1`–`D6`, `U18`, `U20`, `U24`):** Use `min-h-[100dvh]` (never `h-screen`), zero emojis in UI source, zero raw scroll listeners, zero card-inside-card nesting, zero fake placeholder names, and zero `border-l-4` decorative stripes.',
     '- **Clean Interface Copy (`U2`–`U8`, `U21`):** Short direct headings; zero AI filler words or obvious `"Click here to..."` botsplaining.',
     '',
     '## Keep',
@@ -801,14 +1014,16 @@ export function initDesignTasteFile({ root, projectName = 'Project', force = fal
     ''
   ].join('\n');
   writeTextAtomic(tastePath, content);
-  return { created: true, path: tastePath, message: 'Initialized .slices/DESIGN_TASTE.md with anti-pill defaults.' };
+  return { created: true, path: tastePath, message: 'Initialized .slices/DESIGN_TASTE.md with anti-pill & anti-slop defaults.' };
 }
 
 /**
- * Creates or updates the Product Constitution section in AGENTS.md ABOVE AGYBOT_BOOTSTRAP.
+ * Creates or updates a compact (<150 lines) Product Constitution in AGENTS.md ABOVE AGYBOT_BOOTSTRAP,
+ * following AAIF / Progressive Disclosure best practices (supports monorepo --subdir).
  */
-export function scaffoldAgentsConstitution({ root, projectName = 'Project', mission = '', stack = '', nonNegotiables = [], force = false }) {
-  const agentsPath = path.join(root, 'AGENTS.md');
+export function scaffoldAgentsConstitution({ root, projectName = 'Project', mission = '', stack = '', nonNegotiables = [], subdir = '', force = false }) {
+  const targetDir = subdir ? path.resolve(root, subdir) : path.resolve(root);
+  const agentsPath = path.join(targetDir, 'AGENTS.md');
   const existing = fs.existsSync(agentsPath) ? fs.readFileSync(agentsPath, 'utf8') : '';
   const bootStart = '<!-- AGYBOT_BOOTSTRAP:START -->';
   const bootEnd = '<!-- AGYBOT_BOOTSTRAP:END -->';
@@ -823,25 +1038,45 @@ export function scaffoldAgentsConstitution({ root, projectName = 'Project', miss
     return { updated: false, path: agentsPath, reason: 'EXISTING_CONSTITUTION_PRESERVED' };
   }
 
+  const detectedCmds = detectRepoCommands(targetDir);
   const rulesList = (Array.isArray(nonNegotiables) && nonNegotiables.length
     ? nonNegotiables
     : [
-        'Keep secrets out of git and logs; fail closed on auth/validation boundaries.',
-        'Respect REUSE -> VARIANT -> EXTEND -> NEW and .slices/DESIGN_TASTE.md (zero decorative pill spam).',
-        'Verify changes with unpiped checks + Layer-2 integrity before declaring done.'
+        'Keep secrets and `.env*` out of git, logs, and prompts; fail closed on auth/validation/tenant boundaries.',
+        'Do not edit generated folders (`dist/`, `.next/`, `migrations/` history, lockfiles manually) without exact tooling.',
+        'For UI work, follow `DESIGN.md` and `.slices/DESIGN_TASTE.md` (`REUSE -> VARIANT -> EXTEND -> NEW`; zero decorative pill spam).'
       ]).map(r => `- ${String(r).trim()}`);
 
+  const docIndexRows = [
+    ['`DESIGN.md`', 'UI visual tokens, 9-section aesthetic system, Do/Don\'t rules', 'Before creating or modifying any UI surface'],
+    ['`.slices/DESIGN_TASTE.md`', 'Project-specific lint waivers (`## Keep` / `## Off`) & UI bans', 'During UI implementation and `hygiene-audit`'],
+    ['`docs/SPEC.md` / `docs/ROADMAP.md`', 'Canonical requirements, acceptance criteria & milestones', 'Before planning Class B/C/D features']
+  ].map(([doc, what, when]) => `| ${doc} | ${what} | ${when} |`);
+
+  const titleLabel = subdir ? `${projectName} (${subdir})` : projectName;
   const constitution = [
-    `# AGENTS.md — ${projectName} Constitution`,
+    `# AGENTS.md — ${titleLabel}`,
     '',
-    '> Precedence: AGENTS.md + canonical SPEC > `.slices/DESIGN_TASTE.md` > Global Governor defaults.',
+    '> Keep this file compact (<150 lines). Put deep specs in `docs/` and link them below (Progressive Disclosure) to save context tokens.',
     '',
-    '## 1. Product Mission & Stack',
+    '## 1. Overview & Stack',
     `- **Mission:** ${mission || 'Define crisp product objective and primary user workflow.'}`,
-    `- **Architecture / Stack:** ${stack || 'Keep architecture simple, cost-aware, and aligned with repository conventions.'}`,
+    `- **Stack:** ${stack || 'Follow repository conventions and simplest reversible architecture.'}`,
     '',
-    '## 2. Non-Negotiable Engineering & Design Rules',
+    '## 2. Exact Commands (Run Unpiped via `agybot q -- <cmd>`)',
+    ...detectedCmds,
+    '',
+    '## 3. Architecture, Design & Safety Boundaries',
     ...rulesList,
+    '',
+    '### Progressive Disclosure Index (Read Only When Relevant)',
+    '| Document | Owns | Read When |',
+    '|---|---|---|',
+    ...docIndexRows,
+    '',
+    '## 4. Definition of Done & Continuous `/learn`',
+    '- Targeted tests, lint/typecheck, and `node .slices/agybot.mjs handoff-verify` pass with per-file counts and zero secret/hygiene leaks.',
+    '- When a recurring correction or gotcha appears, persist it concisely via `/learn` or `node .slices/agybot.mjs promote-rule --target agents|design|taste|learned --rule "..."`.',
     ''
   ].join('\n');
 
@@ -849,18 +1084,34 @@ export function scaffoldAgentsConstitution({ root, projectName = 'Project', miss
     ? `${constitution}\n${bootstrapBlock}\n`
     : `${constitution}`;
   writeTextAtomic(agentsPath, finalContent);
-  return { updated: true, path: agentsPath, preservedBootstrap: Boolean(bootstrapBlock) };
+  return { updated: true, path: agentsPath, subdir: subdir || null, lineCount: finalContent.split(/\r?\n/).length, preservedBootstrap: Boolean(bootstrapBlock) };
 }
 
 /**
- * Promotes a durable rule/preference from conversation into AGENTS.md, DESIGN_TASTE.md, or Vault learnings.
+ * Promotes a durable rule/preference from conversation into AGENTS.md, DESIGN.md, DESIGN_TASTE.md, or Vault learnings.
  */
-export function promoteProjectRule({ root, slicesDir, vaultDir, cfgObj, target = 'learned', section = 'Bans', rule = '' }) {
+export function promoteProjectRule({ root, slicesDir, vaultDir, cfgObj, target = 'learned', section = 'Bans', rule = '', subdir = '' }) {
   const cleanRule = String(rule || '').replace(/\s+/g, ' ').trim();
   if (!cleanRule) throw new Error('promote-rule requires --rule "<text>"');
   const normTarget = String(target || 'learned').toLowerCase();
 
-  if (normTarget === 'taste' || normTarget === 'design') {
+  if (normTarget === 'design' || normTarget === 'design-md') {
+    const designPath = path.join(root, 'DESIGN.md');
+    if (!fs.existsSync(designPath)) initDesignMdFile({ root, projectName: cfgObj?.projectName || path.basename(root) });
+    const raw = fs.readFileSync(designPath, 'utf8');
+    if (raw.includes(cleanRule)) return { updated: false, target: 'design', path: designPath, reason: 'ALREADY_PRESENT' };
+    const secName = String(section || '').toLowerCase() === 'keep' ? '## Keep'
+      : String(section || '').toLowerCase() === 'off' ? '## Off'
+      : "## 7. Do's and Don'ts";
+    const idx = raw.indexOf(secName);
+    const next = idx >= 0
+      ? raw.slice(0, idx + secName.length) + `\n- ${cleanRule}` + raw.slice(idx + secName.length)
+      : `${raw.trimEnd()}\n\n${secName}\n- ${cleanRule}\n`;
+    writeTextAtomic(designPath, next);
+    return { updated: true, target: 'design', section: secName, path: designPath, rule: cleanRule };
+  }
+
+  if (normTarget === 'taste') {
     const tastePath = path.join(root, '.slices', 'DESIGN_TASTE.md');
     if (!fs.existsSync(tastePath)) initDesignTasteFile({ root, projectName: cfgObj?.projectName || path.basename(root) });
     const raw = fs.readFileSync(tastePath, 'utf8');
@@ -875,8 +1126,9 @@ export function promoteProjectRule({ root, slicesDir, vaultDir, cfgObj, target =
   }
 
   if (normTarget === 'agents') {
-    const agentsPath = path.join(root, 'AGENTS.md');
-    if (!fs.existsSync(agentsPath)) scaffoldAgentsConstitution({ root, projectName: cfgObj?.projectName || path.basename(root) });
+    const targetDir = subdir ? path.resolve(root, subdir) : path.resolve(root);
+    const agentsPath = path.join(targetDir, 'AGENTS.md');
+    if (!fs.existsSync(agentsPath)) scaffoldAgentsConstitution({ root, projectName: cfgObj?.projectName || path.basename(root), subdir });
     const raw = fs.readFileSync(agentsPath, 'utf8');
     if (raw.includes(cleanRule)) return { updated: false, target: 'agents', path: agentsPath, reason: 'ALREADY_PRESENT' };
     const bootIdx = raw.indexOf('<!-- AGYBOT_BOOTSTRAP:START -->');

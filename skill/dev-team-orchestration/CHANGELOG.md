@@ -1,3 +1,11 @@
+# 4.0.0 · 14/12/2026
+
+- Integra os 96 arquivos da distribuição 9.0.0. Recusa pacote divergente e evita retrocesso automático de versão.
+- Gera a constituição compacta, o guia visual de nove seções e o índice local. Confere a configuração e os cinco módulos Python. Mantém documentos próprios.
+- Atualiza as sete funções com modos de revisão, memória, monitor de impasses e auditoria estática.
+- Resolve a dependência de instalação prévia dos testes T41 e T55 com uma cópia temporária verificada, sem modificar a distribuição original.
+- Distingue criação de atualização por ID. Conserva silhuetas distintas na especificação canônica. Evita definir modelos inexistentes.
+
 # CHANGELOG — Dev Team Installation Skill
 
 Todas as alterações notáveis deste pacote são documentadas neste arquivo em UTF-8, seguindo versionamento semântico.

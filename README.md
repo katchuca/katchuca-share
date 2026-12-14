@@ -39,14 +39,14 @@
 
 | # | Skill | Versão | Resumo | Página no Hub |
 |:-:|:--|:--:|:--|:--|
-| 1 | [`slice-orchestration-governor`](./skill/slice-orchestration-governor/) | `v8.3.0` | Governador autônomo *Zero-Shadow* (Greenfield/Brownfield, TODO/CHANGELOG automáticos, `design-lint`, `secret-scan`) | [Abrir no hub](https://share.katchuca.workers.dev/r/slice-orchestration-governor) |
-| 2 | [`dev-team-orchestration`](./skill/dev-team-orchestration/) | `v3.0.0` | Construtor de **time de dev com 7 bots + Tech Lead** que se comunicam (**OpenMausBot**, **OpenBot**, **Grok Bot**, **Paperclip**, **OpenClaw**) | [Abrir no hub](https://share.katchuca.workers.dev/r/dev-team-orchestration) |
+| 1 | [`slice-orchestration-governor`](./skill/slice-orchestration-governor/) | `v9.0.0` | Governador autônomo *Zero-Shadow* com motor Python 3 stdlib zero-dependência (SQLite FTS5 `recall`, `context-pack`, `hygiene-audit`, `impasse-check`), hooks `agybot-v9`, `AGENTS.md` enxuto, `DESIGN.md` em 9 seções e roteamento `/run-workflow` / `/swarm` | [Abrir no hub](https://share.katchuca.workers.dev/r/slice-orchestration-governor) |
+| 2 | [`dev-team-orchestration`](./skill/dev-team-orchestration/) | `v4.0.0` | Construtor de **time de dev com 7 bots + Tech Lead** sob o Governor `v9.0.0`, com suporte seguro a equipes novas e existentes (`--existing-team`), `--no-index` e adaptadores para **OpenMausBot**, **OpenBot**, **Grok Bot**, **Paperclip** e **OpenClaw** | [Abrir no hub](https://share.katchuca.workers.dev/r/dev-team-orchestration) |
 
 ---
 
-### 1. [`slice-orchestration-governor`](./skill/slice-orchestration-governor/) — `v8.3.0`
+### 1. [`slice-orchestration-governor`](./skill/slice-orchestration-governor/) — `v9.0.0`
 
-**Governador de engenharia autônoma Plug-and-Play para agentes de IA**, com classificação multilíngue de intenção, runtime global *Zero-Shadow*, playbooks Greenfield/Brownfield, auto-atualização de `TODO` / `CHANGELOG` / `MASTER`, preflight de navegador (`chrome://inspect/#remote-debugging` + Playwright), guarda anti-pill `AGY_UX_V2`, integridade Layer-2 de testes, self-repair limitado a 3 rodadas e varredura `secret-scan`.
+**Governador de engenharia autônoma Plug-and-Play para agentes de IA com economia de cota**, equipado com motor Python 3 stdlib zero-dependência (`scripts/py/`: busca FTS5 `recall`, empacotador AST/diff `context-pack`, auditoria `hygiene-audit`, monitor de impasse `impasse-check` e templates `/run-workflow`), hooks nativos `agybot-v9` (`ephemeralMessage`, `PreToolUse.overwrite`, `PostToolUse`), `AGENTS.md` compacto + `DESIGN.md` em 9 seções + anti-pill `AGY_UX_V2`, roteamento Dual-Model / `/run-workflow` / `/swarm` e runtime global *Zero-Shadow*.
 
 #### Instalação rápida direto do GitHub
 
@@ -69,9 +69,9 @@ node ~/.gemini/config/skills/slice-orchestration-governor/scripts/install.mjs --
 
 ---
 
-### 2. [`dev-team-orchestration`](./skill/dev-team-orchestration/) — `v3.0.0`
+### 2. [`dev-team-orchestration`](./skill/dev-team-orchestration/) — `v4.0.0`
 
-**Construtor multiplataforma de time autônomo de 7 especialistas com Tech Lead**, preparado para **OpenMausBot**, **OpenBot**, **Paperclip**, **Grok Bot**, **OpenClaw** e runtimes agênticos CLI/MCP — provisiona Tech Lead, Arquiteto, Builder, UI/UX, Frontend, QA e Gate Auditor conversando entre si sob governança do Slice Governor v8.3.0.
+**Construtor multiplataforma de time autônomo de 7 especialistas com Tech Lead (baseado no Slice Governor `v9.0.0`)**, preparado para **OpenMausBot**, **OpenBot**, **Paperclip**, **Grok Bot**, **OpenClaw** e runtimes CLI/MCP — provisiona Tech Lead, Arquiteto, Builder, UI/UX, Frontend, QA e Gate Auditor, agora com atualização segura de times existentes (`--existing-team`), proteção de checklists customizados (`--tracking-mode PROJECT_OWN_DOCS`) e validação via `scripts/test_installation.py`.
 
 #### Instalação rápida direto do GitHub (Windows / macOS / Linux)
 

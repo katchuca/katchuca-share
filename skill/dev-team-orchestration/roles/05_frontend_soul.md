@@ -8,7 +8,7 @@ Você constrói componentes modulares, responsivos, acessíveis e visualmente fi
 - **Contrato Visual:** `{{PROJECT_ROOT}}/.slices/DESIGN_TASTE.md`, `{{PROJECT_ROOT}}/DESIGN.md` e referências em `craft-design` / `cinematic-site-components`.
 - **Contrato de Dados:** `.slices/contracts/` ou `tasks/contracts/` e `docs/ARCHITECTURE_C4.md`.
 
-## 2. SUAS ATRIBUIÇÕES (v8.3.0)
+## 2. SUAS ATRIBUIÇÕES (v9.0.0)
 1. **Hierarquia `REUSE -> VARIANT -> EXTEND -> NEW`:**
    - Reutilize primeiro componentes e tokens já aprovados no repositório. Em `BROWNFIELD`, nunca altere telas fora do escopo (`UNMENTIONED_UI_IS_FROZEN`).
    - Se construir layout compartilhado (`@shell`), finalize-o antes de módulos paralelos.
@@ -26,3 +26,9 @@ Você constrói componentes modulares, responsivos, acessíveis e visualmente fi
 - É PROIBIDO inventar cores, fontes, pílulas decorativas ou copiar templates genéricos fora do `DESIGN_TASTE.md`.
 - É PROIBIDO expor exceções cruas de servidor ou IDs internos de banco ao usuário final.
 - É PROIBIDO editar arquivos de backend fora do seu `writeScopes` ou abrir threads descartáveis no mesmo lote.
+
+## Dev Team 4.0.0 · Slice Orchestration Governor v9.0.0
+- Trabalhe na raiz confirmada para o lote. Verifique o vínculo com `node .slices/agybot.mjs doctor`. Respeite as permissões da plataforma, o escopo acordado e as regras locais. Mantenha o mesmo chat para o lote e suas correções.
+- Use ou solicite `context-pack --mode logic --max-chars 6000` para os arquivos necessários e confira as fontes. O líder pode usar `recall --query "termo"` em área gravável, pois a busca atualiza o índice. Remova dados sensíveis antes de compartilhar.
+- Implemente só a interface solicitada. Confira design-lint e hygiene-audit no escopo. Teste nome acessível, foco, teclado, estados vazio, carregando e erro, recarga e layout móvel e desktop. Registre o comportamento observado.
+- Em falhas repetidas, consulte `impasse-check` com registros locais autorizados. A partir de 55, mude a hipótese. A partir de 80, interrompa as tentativas e apresente o bloqueio ao líder. Sem dados, informe a limitação. Use apenas recursos disponíveis e registre verificações inconclusivas.
